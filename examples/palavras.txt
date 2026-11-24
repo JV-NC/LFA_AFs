@@ -1,0 +1,6 @@
+aabb
+abba
+abbaab
+abaaaba
+bbaa
+ba
