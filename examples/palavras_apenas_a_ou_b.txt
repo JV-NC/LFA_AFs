@@ -1,0 +1,11 @@
+a
+b
+aa
+bb
+aaa
+bbb
+ab
+ba
+aab
+abb
+&

@@ -1,0 +1,289 @@
+/* ═══════════════════════════════════════════════════════════════════
+ *  lfa_core — CLI JSON para a GUI (LFA Studio).
+ *
+ *  Contrato de uso:
+ *    lfa_core <flag> -i <in.json> [-o <out.json>]
+ *    lfa_core --testar-palavra <palavra> -i <in.json>
+ *    lfa_core --testar-lote <lote.txt>  -i <in.json> -o <relatorio.txt>
+ *
+ *  Flags suportadas:
+ *    --remover-mult-iniciais   AFN com múltiplos iniciais → AFN-λ
+ *    --remover-lambda          AFN-λ → AFN
+ *    --determinizar            AFN → AFD
+ *    --minimizar               Minimiza AFD
+ *    --complemento             Complemento de AFD
+ *    --uniao                   A ∪ B  (dois autômatos no mesmo JSON)
+ *    --intersecao              A ∩ B
+ *    --subtracao               A − B
+ *    --testar-palavra <w>      imprime ACEITA ou REJEITADA no stdout
+ *    --testar-lote <lote.txt>  grava relatório texto em -o
+ *
+ *  Saída: 0 em sucesso, não-zero em erro (mensagens em stderr).
+ * ═══════════════════════════════════════════════════════════════════ */
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "af.h"
+#include "af_json.h"
+#include "conversions.h"
+#include "operations.h"
+#include "simulator.h"
+
+/* ── utilitários ──────────────────────────────────────────────────── */
+
+static const char *arg_value(int argc, char **argv, const char *flag) {
+    for (int i = 1; i < argc - 1; i++) {
+        if (strcmp(argv[i], flag) == 0) return argv[i + 1];
+    }
+    return NULL;
+}
+
+static int save_single(AF *af, const char *name, const char *out_path) {
+    AF *afs[1] = { af };
+    const char *names[1] = { name ? name : "resultado" };
+    int rc = af_save_json(afs, names, 1, out_path);
+    return rc;
+}
+
+static void free_many(AF **afs, char **names, int count) {
+    if (!afs) return;
+    for (int i = 0; i < count; i++) {
+        if (afs[i])   af_free(afs[i]);
+        if (names && names[i]) free(names[i]);
+    }
+    free(afs);
+    free(names);
+}
+
+/* Operações unárias: carrega 1 AF, aplica função, salva. */
+static int run_unary(const char *in_path, const char *out_path,
+                     AF *(*fn)(const AF *), const char *op_label) {
+    char **names = NULL;
+    int count = 0;
+    AF **afs = af_load_json(in_path, &names, &count);
+    if (!afs || count < 1) {
+        fprintf(stderr, "[lfa_core] Falha ao carregar '%s'.\n", in_path);
+        free_many(afs, names, count);
+        return 2;
+    }
+
+    AF *out = fn(afs[0]);
+    if (!out) {
+        fprintf(stderr, "[lfa_core] Operação '%s' retornou erro.\n", op_label);
+        free_many(afs, names, count);
+        return 3;
+    }
+
+    char result_name[128];
+    snprintf(result_name, sizeof(result_name), "%s(%s)", op_label, names[0]);
+    int rc = save_single(out, result_name, out_path);
+    if (rc != 0) {
+        fprintf(stderr, "[lfa_core] Falha ao gravar '%s'.\n", out_path);
+    } else {
+        printf("OK: %s gerado em %s\n", op_label, out_path);
+    }
+
+    af_free(out);
+    free_many(afs, names, count);
+    return rc == 0 ? 0 : 4;
+}
+
+/* Operações binárias: usa automato1 e automato2 do mesmo JSON. */
+static int run_binary(const char *in_path, const char *out_path,
+                      AF *(*fn)(const AF *, const AF *), const char *op_label) {
+    char **names = NULL;
+    int count = 0;
+    AF **afs = af_load_json(in_path, &names, &count);
+    if (!afs || count < 2) {
+        fprintf(stderr, "[lfa_core] '%s' requer dois autômatos em '%s' (encontrado: %d).\n",
+                op_label, in_path, count);
+        free_many(afs, names, count);
+        return 2;
+    }
+
+    AF *out = fn(afs[0], afs[1]);
+    if (!out) {
+        fprintf(stderr, "[lfa_core] Operação '%s' retornou erro.\n", op_label);
+        free_many(afs, names, count);
+        return 3;
+    }
+
+    char result_name[160];
+    snprintf(result_name, sizeof(result_name), "%s(%s, %s)", op_label, names[0], names[1]);
+    int rc = save_single(out, result_name, out_path);
+    if (rc != 0) {
+        fprintf(stderr, "[lfa_core] Falha ao gravar '%s'.\n", out_path);
+    } else {
+        printf("OK: %s gerado em %s\n", op_label, out_path);
+    }
+
+    af_free(out);
+    free_many(afs, names, count);
+    return rc == 0 ? 0 : 4;
+}
+
+/* Teste de palavra única: imprime ACEITA ou REJEITADA. */
+static int run_test_word(const char *in_path, const char *word) {
+    char **names = NULL;
+    int count = 0;
+    AF **afs = af_load_json(in_path, &names, &count);
+    if (!afs || count < 1) {
+        fprintf(stderr, "[lfa_core] Falha ao carregar '%s'.\n", in_path);
+        free_many(afs, names, count);
+        return 2;
+    }
+
+    /* Palavra vazia pode vir como "", "&" ou "lambda" */
+    const char *w = word ? word : "";
+    if (strcmp(w, "&") == 0 || strcmp(w, "lambda") == 0 || strcmp(w, "λ") == 0) {
+        w = "";
+    }
+
+    bool ok = simulate_word(afs[0], w);
+    printf("%s\n", ok ? "ACEITA" : "REJEITADA");
+
+    free_many(afs, names, count);
+    return 0;
+}
+
+/* Teste em lote: lê .txt (uma palavra por linha) e grava relatório. */
+static int run_test_batch(const char *in_path, const char *batch_path, const char *out_path) {
+    char **names = NULL;
+    int count = 0;
+    AF **afs = af_load_json(in_path, &names, &count);
+    if (!afs || count < 1) {
+        fprintf(stderr, "[lfa_core] Falha ao carregar '%s'.\n", in_path);
+        free_many(afs, names, count);
+        return 2;
+    }
+
+    FILE *in = fopen(batch_path, "r");
+    if (!in) {
+        fprintf(stderr, "[lfa_core] Falha ao abrir lote '%s'.\n", batch_path);
+        free_many(afs, names, count);
+        return 2;
+    }
+
+    FILE *out = out_path ? fopen(out_path, "w") : stdout;
+    if (!out) {
+        fprintf(stderr, "[lfa_core] Falha ao criar relatório '%s'.\n", out_path);
+        fclose(in);
+        free_many(afs, names, count);
+        return 2;
+    }
+
+    fprintf(out, "Relatório de testes — %s\n", names[0]);
+    fprintf(out, "----------------------------------------\n");
+
+    char buf[1024];
+    int total = 0, aceitas = 0;
+    while (fgets(buf, sizeof(buf), in)) {
+        /* strip trailing \n \r */
+        size_t n = strlen(buf);
+        while (n > 0 && (buf[n - 1] == '\n' || buf[n - 1] == '\r')) buf[--n] = '\0';
+
+        const char *w = buf;
+        if (strcmp(w, "&") == 0 || strcmp(w, "lambda") == 0 || strcmp(w, "λ") == 0) w = "";
+
+        bool ok = simulate_word(afs[0], w);
+        const char *display = (w[0] == '\0') ? "λ" : w;
+        fprintf(out, "%-40s %s\n", display, ok ? "ACEITA" : "REJEITADA");
+
+        total++;
+        if (ok) aceitas++;
+    }
+
+    fprintf(out, "----------------------------------------\n");
+    fprintf(out, "Total: %d  |  Aceitas: %d  |  Rejeitadas: %d\n",
+            total, aceitas, total - aceitas);
+
+    if (out != stdout) fclose(out);
+    fclose(in);
+
+    printf("OK: relatório gravado em %s (%d/%d aceitas)\n",
+           out_path ? out_path : "(stdout)", aceitas, total);
+
+    free_many(afs, names, count);
+    return 0;
+}
+
+/* ── main ─────────────────────────────────────────────────────────── */
+
+static void print_usage(void) {
+    fprintf(stderr,
+        "Uso:\n"
+        "  lfa_core <flag> -i <in.json> -o <out.json>\n"
+        "  lfa_core --testar-palavra <palavra> -i <in.json>\n"
+        "  lfa_core --testar-lote <lote.txt> -i <in.json> -o <relatorio.txt>\n"
+        "\n"
+        "Flags:\n"
+        "  --remover-mult-iniciais | --remover-lambda | --determinizar\n"
+        "  --minimizar | --complemento | --uniao | --intersecao | --subtracao\n"
+        "  --testar-palavra <w> | --testar-lote <arquivo.txt>\n");
+}
+
+int main(int argc, char **argv) {
+    if (argc < 2) { print_usage(); return 1; }
+
+    const char *flag     = argv[1];
+    const char *in_path  = arg_value(argc, argv, "-i");
+    const char *out_path = arg_value(argc, argv, "-o");
+
+    if (!in_path) {
+        fprintf(stderr, "[lfa_core] Falta '-i <arquivo.json>'.\n");
+        return 1;
+    }
+
+    /* Operações unárias */
+    if (strcmp(flag, "--remover-mult-iniciais") == 0) {
+        if (!out_path) { fprintf(stderr, "[lfa_core] Falta '-o'.\n"); return 1; }
+        return run_unary(in_path, out_path, afn_multi_to_afn_lambda, "multi->AFNλ");
+    }
+    if (strcmp(flag, "--remover-lambda") == 0) {
+        if (!out_path) { fprintf(stderr, "[lfa_core] Falta '-o'.\n"); return 1; }
+        return run_unary(in_path, out_path, afn_lambda_to_afn, "AFNλ->AFN");
+    }
+    if (strcmp(flag, "--determinizar") == 0) {
+        if (!out_path) { fprintf(stderr, "[lfa_core] Falta '-o'.\n"); return 1; }
+        return run_unary(in_path, out_path, afn_to_afd, "AFN->AFD");
+    }
+    if (strcmp(flag, "--minimizar") == 0) {
+        if (!out_path) { fprintf(stderr, "[lfa_core] Falta '-o'.\n"); return 1; }
+        return run_unary(in_path, out_path, afd_minimize, "min");
+    }
+    if (strcmp(flag, "--complemento") == 0) {
+        if (!out_path) { fprintf(stderr, "[lfa_core] Falta '-o'.\n"); return 1; }
+        return run_unary(in_path, out_path, af_complement, "complemento");
+    }
+
+    /* Operações binárias */
+    if (strcmp(flag, "--uniao") == 0) {
+        if (!out_path) { fprintf(stderr, "[lfa_core] Falta '-o'.\n"); return 1; }
+        return run_binary(in_path, out_path, af_union, "uniao");
+    }
+    if (strcmp(flag, "--intersecao") == 0) {
+        if (!out_path) { fprintf(stderr, "[lfa_core] Falta '-o'.\n"); return 1; }
+        return run_binary(in_path, out_path, af_intersection, "intersecao");
+    }
+    if (strcmp(flag, "--subtracao") == 0) {
+        if (!out_path) { fprintf(stderr, "[lfa_core] Falta '-o'.\n"); return 1; }
+        return run_binary(in_path, out_path, af_subtraction, "subtracao");
+    }
+
+    /* Simulação */
+    if (strcmp(flag, "--testar-palavra") == 0) {
+        if (argc < 3) { fprintf(stderr, "[lfa_core] Falta a palavra.\n"); return 1; }
+        return run_test_word(in_path, argv[2]);
+    }
+    if (strcmp(flag, "--testar-lote") == 0) {
+        if (argc < 3) { fprintf(stderr, "[lfa_core] Falta o arquivo .txt.\n"); return 1; }
+        if (!out_path) { fprintf(stderr, "[lfa_core] Falta '-o'.\n"); return 1; }
+        return run_test_batch(in_path, argv[2], out_path);
+    }
+
+    fprintf(stderr, "[lfa_core] Flag desconhecida: '%s'\n", flag);
+    print_usage();
+    return 1;
+}

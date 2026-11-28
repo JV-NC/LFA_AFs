@@ -24,38 +24,41 @@ class CEngineBridge:
     def _executar_subprocess(self, cmd: list[str]) -> dict:
         """
         Ponto único de chamada ao binário C via subprocess.
-        Atualmente em branco (modo protótipo) até o core em C ser compilado.
+        Se o binário não estiver compilado, retorna uma resposta "mock" para
+        manter a GUI utilizável em modo protótipo (Graphviz / exportação local
+        continuam funcionando).
         """
         cmd_str = " ".join(f'"{arg}"' if " " in arg else arg for arg in cmd)
 
-        # ------------------------------------------------------------------
-        # TODO: Descomentar abaixo quando o binário bin/lfa_core existir
-        # ------------------------------------------------------------------
-        # if not self.is_binary_ready():
-        #     raise FileNotFoundError(
-        #         f"Binário não encontrado em: {self.exe_path}. Execute 'make' primeiro."
-        #     )
-        #
-        # result = subprocess.run(cmd, capture_output=True, text=True)
-        # if result.returncode != 0:
-        #     raise RuntimeError(f"Erro na execução em C:\n{result.stderr}")
-        #
-        # return {
-        #     "command": cmd_str,
-        #     "returncode": result.returncode,
-        #     "stdout": result.stdout.strip(),
-        #     "stderr": result.stderr.strip(),
-        #     "mock": False,
-        # }
-        # ------------------------------------------------------------------
+        if not self.is_binary_ready():
+            return {
+                "command": cmd_str,
+                "returncode": 0,
+                "stdout": (
+                    "[PROTÓTIPO] Binário bin/lfa_core não encontrado. "
+                    "Rode 'make' para habilitar as operações em C."
+                ),
+                "stderr": "",
+                "mock": True,
+            }
 
-        # Retorno vazio/simulado do protótipo (subprocess em branco)
+        try:
+            result = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+        except subprocess.TimeoutExpired:
+            return {
+                "command": cmd_str,
+                "returncode": -1,
+                "stdout": "",
+                "stderr": "Execução do binário C excedeu 30 s.",
+                "mock": False,
+            }
+
         return {
             "command": cmd_str,
-            "returncode": 0,
-            "stdout": "[PROTÓTIPO] Chamada subprocess em branco (core em C ainda não integrado).",
-            "stderr": "",
-            "mock": True,
+            "returncode": result.returncode,
+            "stdout": result.stdout.strip(),
+            "stderr": result.stderr.strip(),
+            "mock": False,
         }
 
     def run_operation(

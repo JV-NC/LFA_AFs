@@ -1,0 +1,374 @@
+#include "conversions.h"
+#include <stdio.h>
+#include <string.h>
+
+/* ═══════════════════════════════════════════════════════════════════
+ *  Req 1: AFN múltiplos iniciais → AFN-λ (estado inicial único)
+ *
+ *  Cria um novo estado q_new como único inicial, com λ-transições
+ *  para todos os antigos estados iniciais.
+ * ═══════════════════════════════════════════════════════════════════ */
+
+AF *afn_multi_to_afn_lambda(const AF *src) {
+    if (!src) return NULL;
+
+    int new_num_states = src->num_states + 1;
+    int new_initial    = src->num_states;  /* último estado = novo inicial */
+
+    AF *result = af_create(AF_TYPE_AFN_LAMBDA, new_num_states, src->num_symbols, src->symbols);
+
+    /* Copia transições originais */
+    for (int s = 0; s < src->num_states; s++) {
+        for (int a = 0; a < src->trans_cols; a++) {
+            /* Mapeia coluna: se src já era AFN-λ, copia direto; senão, só símbolos */
+            int dest_col = a;
+            if (src->type != AF_TYPE_AFN_LAMBDA && a >= src->num_symbols) continue;
+            if (src->type == AF_TYPE_AFN_LAMBDA && a == LAMBDA_INDEX(src)) {
+                dest_col = LAMBDA_INDEX(result);
+            }
+            for (int d = 0; d < src->num_states; d++) {
+                if (stateset_contains(src->transitions[s][a], d)) {
+                    af_add_transition(result, s, dest_col, d);
+                }
+            }
+        }
+    }
+
+    /* Copia estados finais */
+    for (int s = 0; s < src->num_states; s++) {
+        result->is_final[s] = src->is_final[s];
+    }
+
+    /* Novo estado inicial com λ-transições para os antigos iniciais */
+    stateset_add(result->initial_states, new_initial);
+    for (int s = 0; s < src->num_states; s++) {
+        if (stateset_contains(src->initial_states, s)) {
+            af_add_transition(result, new_initial, LAMBDA_INDEX(result), s);
+        }
+    }
+
+    return result;
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+ *  Req 2: AFN-λ → AFN  (remoção de ε-transições via ε-closure)
+ * ═══════════════════════════════════════════════════════════════════ */
+
+static StateSet *compute_epsilon_closure(const AF *af, int state) {
+    StateSet *closure = stateset_create(af->num_states);
+    stateset_add(closure, state);
+
+    bool changed = true;
+    int lambda_idx = LAMBDA_INDEX(af);
+
+    while (changed) {
+        changed = false;
+        for (int s = 0; s < af->num_states; s++) {
+            if (!stateset_contains(closure, s)) continue;
+            StateSet *lam = af->transitions[s][lambda_idx];
+            for (int d = 0; d < lam->capacity; d++) {
+                if (stateset_contains(lam, d) && !stateset_contains(closure, d)) {
+                    stateset_add(closure, d);
+                    changed = true;
+                }
+            }
+        }
+    }
+    return closure;
+}
+
+AF *afn_lambda_to_afn(const AF *src) {
+    if (!src || src->type != AF_TYPE_AFN_LAMBDA) return NULL;
+
+    AF *result = af_create(AF_TYPE_AFN, src->num_states, src->num_symbols, src->symbols);
+
+    /* Pré-computa ε-closure de cada estado */
+    StateSet **closures = calloc(src->num_states, sizeof(StateSet *));
+    for (int s = 0; s < src->num_states; s++) {
+        closures[s] = compute_epsilon_closure(src, s);
+    }
+
+    /* Estado inicial: ε-closure do(s) inicial(is) original(is) */
+    for (int s = 0; s < src->num_states; s++) {
+        if (stateset_contains(src->initial_states, s)) {
+            stateset_union_inplace(result->initial_states, closures[s]);
+        }
+    }
+
+    /* Transições: δ'(q, a) = ε-closure(δ(ε-closure(q), a)) */
+    for (int s = 0; s < src->num_states; s++) {
+        for (int a = 0; a < src->num_symbols; a++) {
+            StateSet *reach = stateset_create(src->num_states);
+
+            /* Para cada estado no ε-closure de s */
+            for (int c = 0; c < src->num_states; c++) {
+                if (!stateset_contains(closures[s], c)) continue;
+                /* Transita por símbolo a */
+                stateset_union_inplace(reach, src->transitions[c][a]);
+            }
+
+            /* ε-closure do resultado */
+            StateSet *final_reach = stateset_create(src->num_states);
+            for (int r = 0; r < src->num_states; r++) {
+                if (stateset_contains(reach, r)) {
+                    stateset_union_inplace(final_reach, closures[r]);
+                }
+            }
+
+            /* Copia para result */
+            for (int d = 0; d < src->num_states; d++) {
+                if (stateset_contains(final_reach, d)) {
+                    af_add_transition(result, s, a, d);
+                }
+            }
+
+            stateset_free(reach);
+            stateset_free(final_reach);
+        }
+    }
+
+    /* Estados finais: q é final se ε-closure(q) contém algum final */
+    for (int s = 0; s < src->num_states; s++) {
+        for (int c = 0; c < src->num_states; c++) {
+            if (stateset_contains(closures[s], c) && src->is_final[c]) {
+                result->is_final[s] = true;
+                break;
+            }
+        }
+    }
+
+    for (int s = 0; s < src->num_states; s++) stateset_free(closures[s]);
+    free(closures);
+
+    return result;
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+ *  Req 3: AFN → AFD  (construção de subconjuntos)
+ * ═══════════════════════════════════════════════════════════════════ */
+
+/* Mapa dinâmico de StateSet → índice do estado no AFD */
+typedef struct {
+    StateSet **sets;
+    int count;
+    int capacity;
+} SubsetMap;
+
+static SubsetMap *subsetmap_create(int cap) {
+    SubsetMap *m = calloc(1, sizeof(SubsetMap));
+    m->capacity = cap;
+    m->sets = calloc(cap, sizeof(StateSet *));
+    return m;
+}
+
+static void subsetmap_free(SubsetMap *m) {
+    for (int i = 0; i < m->count; i++) stateset_free(m->sets[i]);
+    free(m->sets);
+    free(m);
+}
+
+static int subsetmap_find_or_add(SubsetMap *m, StateSet *ss) {
+    for (int i = 0; i < m->count; i++) {
+        if (stateset_equals(m->sets[i], ss)) return i;
+    }
+    /* Não encontrado: adiciona */
+    if (m->count >= m->capacity) {
+        m->capacity *= 2;
+        m->sets = realloc(m->sets, m->capacity * sizeof(StateSet *));
+    }
+    m->sets[m->count] = stateset_clone(ss);
+    return m->count++;
+}
+
+AF *afn_to_afd(const AF *src) {
+    if (!src) return NULL;
+
+    SubsetMap *map = subsetmap_create(64);
+
+    /* Estado inicial do AFD = conjunto de estados iniciais do AFN */
+    StateSet *init = stateset_clone(src->initial_states);
+    subsetmap_find_or_add(map, init);
+    stateset_free(init);
+
+    /* BFS */
+    int processed = 0;
+
+    /* Transições temporárias: trans[afd_state][symbol] = afd_state destino */
+    int trans_cap = 64;
+    int **tmp_trans = calloc(trans_cap, sizeof(int *));
+    for (int i = 0; i < trans_cap; i++) {
+        tmp_trans[i] = calloc(src->num_symbols, sizeof(int));
+        for (int a = 0; a < src->num_symbols; a++) tmp_trans[i][a] = -1;
+    }
+
+    while (processed < map->count) {
+        int cur = processed++;
+        StateSet *cur_set = map->sets[cur];
+
+        /* Garante espaço */
+        if (cur >= trans_cap) {
+            int new_cap = trans_cap * 2;
+            tmp_trans = realloc(tmp_trans, new_cap * sizeof(int *));
+            for (int i = trans_cap; i < new_cap; i++) {
+                tmp_trans[i] = calloc(src->num_symbols, sizeof(int));
+                for (int a = 0; a < src->num_symbols; a++) tmp_trans[i][a] = -1;
+            }
+            trans_cap = new_cap;
+        }
+
+        for (int a = 0; a < src->num_symbols; a++) {
+            StateSet *next = stateset_create(src->num_states);
+
+            for (int s = 0; s < src->num_states; s++) {
+                if (stateset_contains(cur_set, s)) {
+                    stateset_union_inplace(next, src->transitions[s][a]);
+                }
+            }
+
+            if (stateset_is_empty(next)) {
+                stateset_free(next);
+                tmp_trans[cur][a] = -1; /* estado morto, tratamos depois */
+                continue;
+            }
+
+            int dest_idx = subsetmap_find_or_add(map, next);
+            tmp_trans[cur][a] = dest_idx;
+            stateset_free(next);
+        }
+    }
+
+    /* Cria o AFD com o número correto de estados */
+    int afd_states = map->count;
+    AF *afd = af_create(AF_TYPE_AFD, afd_states, src->num_symbols, src->symbols);
+
+    stateset_add(afd->initial_states, 0);
+
+    /* Estados finais: subconjunto contém algum final do AFN? */
+    for (int i = 0; i < afd_states; i++) {
+        for (int s = 0; s < src->num_states; s++) {
+            if (stateset_contains(map->sets[i], s) && src->is_final[s]) {
+                afd->is_final[i] = true;
+                break;
+            }
+        }
+    }
+
+    /* Transições */
+    for (int i = 0; i < afd_states; i++) {
+        for (int a = 0; a < src->num_symbols; a++) {
+            if (tmp_trans[i][a] >= 0) {
+                af_add_transition(afd, i, a, tmp_trans[i][a]);
+            }
+        }
+    }
+
+    /* Cleanup */
+    for (int i = 0; i < trans_cap; i++) free(tmp_trans[i]);
+    free(tmp_trans);
+    subsetmap_free(map);
+
+    return afd;
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+ *  Req 4: Minimizar AFD  (algoritmo de tabela / equivalência)
+ * ═══════════════════════════════════════════════════════════════════ */
+
+AF *afd_minimize(const AF *src) {
+    if (!src || src->type != AF_TYPE_AFD) return NULL;
+
+    int n = src->num_states;
+    int nsym = src->num_symbols;
+
+    /* Tabela de distinção: distinguishable[i][j] = true se i e j são distintos */
+    bool **dist = calloc(n, sizeof(bool *));
+    for (int i = 0; i < n; i++) dist[i] = calloc(n, sizeof(bool));
+
+    /* Passo 1: marcar pares (final, não-final) */
+    for (int i = 0; i < n; i++) {
+        for (int j = i + 1; j < n; j++) {
+            if (src->is_final[i] != src->is_final[j]) {
+                dist[i][j] = true;
+                dist[j][i] = true;
+            }
+        }
+    }
+
+    /* Passo 2: iterar até convergir */
+    bool changed = true;
+    while (changed) {
+        changed = false;
+        for (int i = 0; i < n; i++) {
+            for (int j = i + 1; j < n; j++) {
+                if (dist[i][j]) continue;
+                for (int a = 0; a < nsym; a++) {
+                    int di = stateset_first(src->transitions[i][a]);
+                    int dj = stateset_first(src->transitions[j][a]);
+                    if (di < 0) di = i; /* estado morto → fica nele mesmo */
+                    if (dj < 0) dj = j;
+                    if (di != dj && dist[di][dj]) {
+                        dist[i][j] = true;
+                        dist[j][i] = true;
+                        changed = true;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    /* Passo 3: agrupar estados equivalentes */
+    int *group = calloc(n, sizeof(int));
+    for (int i = 0; i < n; i++) group[i] = -1;
+
+    int num_groups = 0;
+    for (int i = 0; i < n; i++) {
+        if (group[i] >= 0) continue;
+        group[i] = num_groups;
+        for (int j = i + 1; j < n; j++) {
+            if (!dist[i][j]) {
+                group[j] = num_groups;
+            }
+        }
+        num_groups++;
+    }
+
+    /* Passo 4: construir AFD minimizado */
+    AF *min = af_create(AF_TYPE_AFD, num_groups, nsym, src->symbols);
+
+    /* Estado inicial */
+    int orig_init = stateset_first(src->initial_states);
+    stateset_add(min->initial_states, group[orig_init]);
+
+    /* Estados finais */
+    for (int i = 0; i < n; i++) {
+        if (src->is_final[i]) {
+            min->is_final[group[i]] = true;
+        }
+    }
+
+    /* Transições */
+    bool **added = calloc(num_groups, sizeof(bool *));
+    for (int g = 0; g < num_groups; g++) added[g] = calloc(nsym, sizeof(bool));
+
+    for (int i = 0; i < n; i++) {
+        int gi = group[i];
+        for (int a = 0; a < nsym; a++) {
+            if (added[gi][a]) continue;
+            int dest = stateset_first(src->transitions[i][a]);
+            if (dest >= 0) {
+                af_add_transition(min, gi, a, group[dest]);
+                added[gi][a] = true;
+            }
+        }
+    }
+
+    /* Cleanup */
+    for (int i = 0; i < n; i++) free(dist[i]);
+    free(dist);
+    free(group);
+    for (int g = 0; g < num_groups; g++) free(added[g]);
+    free(added);
+
+    return min;
+}

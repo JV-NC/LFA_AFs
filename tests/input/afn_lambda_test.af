@@ -1,0 +1,10 @@
+# AFN-λ simples: aceita "a" ou "b" via λ-transições
+AFN-LAMBDA
+4
+a b
+0
+2 3
+0 lambda 1
+0 lambda 3
+1 a 2
+3 b 3
