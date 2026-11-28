@@ -21,7 +21,9 @@ LFA_CORE_OBJ  = $(OBJ_DIR)/lfa_core.o
 INTERACTIVE_BIN = lfa
 LFA_CORE_BIN    = $(BIN_DIR)/lfa_core
 
-PYTHON ?= python3
+# Usa o Python do venv local, se existir (criado com Python 3.15+ e Tk 9.1).
+# Fallback para python3 do sistema apenas se não houver venv.
+PYTHON ?= $(shell test -x .venv/bin/python && echo .venv/bin/python || echo python3)
 
 .PHONY: all clean run gui gui-deps
 
