@@ -1,4 +1,64 @@
+# ─── Ambientes virtuais Python ──────────────────────────────────────
 .venv/
+venv/
+env/
+.python-version
+
+# ─── Caches Python ──────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*.pyo
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# ─── Build e binários C ─────────────────────────────────────────────
+build/
+bin/
+lfa
+lfa_core
+*.o
+*.obj
+*.a
+*.so
+*.dylib
+*.dll
+*.exe
+
+# ─── Saídas geradas em tempo de execução ────────────────────────────
 output/
-src/gui/__pycache__/
-src/gui/components/__pycache__/
+*.log
+*.tmp
+
+# ─── IDEs e editores ────────────────────────────────────────────────
+.vscode/
+.idea/
+*.sublime-workspace
+*.sublime-project
+*.swp
+*.swo
+*.swn
+.nvim/
+.nvimrc
+*.code-workspace
+
+# ─── Sistema operacional ────────────────────────────────────────────
+.DS_Store
+.AppleDouble
+.LSOverride
+Thumbs.db
+Desktop.ini
+ehthumbs.db
+$RECYCLE.BIN/
+
+# ─── Variáveis de ambiente / segredos ───────────────────────────────
+.env
+.env.local
+.env.*.local
+*.secret
+secrets.json
+
+# ─── Claude Code / configs locais do agente ─────────────────────────
+.claude/settings.local.json
+.claude/.credentials.json

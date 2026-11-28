@@ -1,0 +1,10 @@
+# AFN que aceita strings sobre {a,b} que terminam em "ab"
+AFN
+3
+a b
+0
+2
+0 a 0
+0 b 0
+0 a 1
+1 b 2
