@@ -10,12 +10,16 @@ BIN_DIR   = bin
 OUT_DIR   = output
 
 # Detecção de Sistema Operacional
+# PYTHON: prefere o Python do .venv local (criado com Python 3.15+ e Tk 9.1),
+# caindo no python/python3 do sistema só se o venv não existir. Isso evita o
+# bug de "GUI em branco" quando o python do PATH é mais antigo que o do venv
+# (CustomTkinter 6 exige o Tk 9.1 que vem com Python 3.15+).
 ifeq ($(OS),Windows_NT)
     EXT    = .exe
-    PYTHON = python
+    PYTHON ?= $(shell test -x .venv/Scripts/python.exe && echo .venv/Scripts/python.exe || echo python)
 else
     EXT    =
-    PYTHON = python3
+    PYTHON ?= $(shell test -x .venv/bin/python && echo .venv/bin/python || echo python3)
 endif
 
 TARGET_CORE = $(BIN_DIR)/lfa_core$(EXT)
