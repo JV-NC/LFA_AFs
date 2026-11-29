@@ -1,0 +1,30 @@
+{
+  "automato1": {
+    "tipo": "AFD",
+    "alfabeto": ["a", "b"],
+    "estados": ["q0", "q1", "q2", "q3", "q4", "q5", "q6", "q7", "q8"],
+    "estados-finais": ["q3", "q5"],
+    "estado-inicial": "q0",
+    "transicoes": [
+      ["q0", "q1", "a"],
+      ["q0", "q5", "b"],
+      ["q1", "q2", "a"],
+      ["q1", "q5", "b"],
+      ["q2", "q2", "a"],
+      ["q2", "q5", "b"],
+      ["q3", "q1", "a"],
+      ["q3", "q5", "b"],
+      ["q4", "q2", "a"],
+      ["q4", "q5", "b"],
+      ["q5", "q2", "a"],
+      ["q5", "q5", "b"],
+      ["q6", "q7", "a"],
+      ["q6", "q8", "b"],
+      ["q7", "q8", "a"],
+      ["q7", "q8", "b"],
+      ["q8", "q8", "a"],
+      ["q8", "q8", "b"]
+    ],
+    "descricao": "subtracao(automato1 (Sigma = {a,b}): termina em b, automato2 (Sigma = {a}): aceita exatamente 'a')"
+  }
+}

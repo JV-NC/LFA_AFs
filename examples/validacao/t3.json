@@ -1,0 +1,20 @@
+{
+  "automato1": {
+    "tipo": "AFD",
+    "alfabeto": ["a", "b"],
+    "estados": ["q0", "q1", "q2", "q3"],
+    "estados-finais": ["q2", "q3"],
+    "estado-inicial": "q0",
+    "transicoes": [
+      ["q0", "q1", "a"],
+      ["q0", "q0", "b"],
+      ["q1", "q1", "a"],
+      ["q1", "q2", "b"],
+      ["q2", "q3", "a"],
+      ["q2", "q2", "b"],
+      ["q3", "q3", "a"],
+      ["q3", "q2", "b"]
+    ],
+    "descricao": "AFN->AFD(AFN (sem lambda) que aceita cadeias contendo a subcadeia 'ab')"
+  }
+}

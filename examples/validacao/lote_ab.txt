@@ -1,0 +1,16 @@
+Relatório de testes — AFN (sem lambda) que aceita cadeias contendo a subcadeia 'ab'
+----------------------------------------
+ab                                       ACEITA
+aab                                      ACEITA
+abb                                      ACEITA
+abab                                     ACEITA
+bab                                      ACEITA
+ba                                       REJEITADA
+aaa                                      REJEITADA
+bbb                                      REJEITADA
+abba                                     ACEITA
+a                                        REJEITADA
+b                                        REJEITADA
+λ                                       REJEITADA
+----------------------------------------
+Total: 12  |  Aceitas: 6  |  Rejeitadas: 6

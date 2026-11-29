@@ -1,0 +1,14 @@
+Relatório de testes — exemplo descricao
+----------------------------------------
+b                                        ACEITA
+ab                                       ACEITA
+aab                                      ACEITA
+abb                                      ACEITA
+abab                                     ACEITA
+a                                        REJEITADA
+ba                                       REJEITADA
+aba                                      REJEITADA
+aabb                                     ACEITA
+λ                                       REJEITADA
+----------------------------------------
+Total: 10  |  Aceitas: 6  |  Rejeitadas: 4
