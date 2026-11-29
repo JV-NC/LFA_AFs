@@ -14,17 +14,17 @@ __pycache__/
 .ruff_cache/
 
 # ─── Build e binários C ─────────────────────────────────────────────
-build/
-bin/
-lfa
-lfa_core
-*.o
-*.obj
-*.a
-*.so
-*.dylib
-*.dll
-*.exe
+# build/
+# bin/
+# lfa
+# lfa_core
+# *.o
+# *.obj
+# *.a
+# *.so
+# *.dylib
+# *.dll
+# *.exe
 
 # ─── Saídas geradas em tempo de execução ────────────────────────────
 output/

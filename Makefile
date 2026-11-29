@@ -1,62 +1,94 @@
-CC       = gcc
-CFLAGS   = -Wall -Wextra -std=c11 -D_POSIX_C_SOURCE=200809L -Iinclude
-LDFLAGS  =
+# ==============================================================================
+# Configurações do Compilador e Diretórios
+# ==============================================================================
+CC        = gcc
+CFLAGS    = -Wall -Wextra -std=c11 -O2 -Iinclude
+SRC_DIR   = src
+INC_DIR   = include
+BUILD_DIR = build
+BIN_DIR   = bin
+OUT_DIR   = output
 
-SRC_DIR  = src
-OBJ_DIR  = build
-BIN_DIR  = bin
-OUT_DIR  = output
+# Detecção de Sistema Operacional
+ifeq ($(OS),Windows_NT)
+    EXT    = .exe
+    PYTHON = python
+else
+    EXT    =
+    PYTHON = python3
+endif
 
-# Entry-points (cada um vira um binário próprio, não entra em COMMON)
-ENTRY_CLI_INTERACTIVE = $(SRC_DIR)/main.c
-ENTRY_CLI_JSON        = $(SRC_DIR)/lfa_core.c
+TARGET_CORE = $(BIN_DIR)/lfa_core$(EXT)
+TARGET_CLI  = $(BIN_DIR)/lfa_cli$(EXT)
 
-# Objetos comuns: tudo em src/*.c EXCETO os entry-points
-COMMON_SRCS = $(filter-out $(ENTRY_CLI_INTERACTIVE) $(ENTRY_CLI_JSON), $(wildcard $(SRC_DIR)/*.c))
-COMMON_OBJS = $(patsubst $(SRC_DIR)/%.c, $(OBJ_DIR)/%.o, $(COMMON_SRCS))
+# ==============================================================================
+# Fontes e Objetos (.c/.h -> build/*.o)
+# Ignora src/c/ intencionalmente (arquivos vazios)
+# ==============================================================================
+HEADERS = $(wildcard $(INC_DIR)/*.h)
 
-MAIN_OBJ      = $(OBJ_DIR)/main.o
-LFA_CORE_OBJ  = $(OBJ_DIR)/lfa_core.o
+# Módulos compartilhados do autômato
+LIB_SRCS = \
+	$(SRC_DIR)/af.c \
+	$(SRC_DIR)/af_io.c \
+	$(SRC_DIR)/af_json.c \
+	$(SRC_DIR)/conversions.c \
+	$(SRC_DIR)/operations.c \
+	$(SRC_DIR)/simulator.c
 
-INTERACTIVE_BIN = lfa
-LFA_CORE_BIN    = $(BIN_DIR)/lfa_core
+# Ponto de entrada do binário usado pela GUI Python
+# (OBS: se apenas main.c tiver int main(), mova lfa_core.c para LIB_SRCS e use main.c aqui)
+CORE_ENTRY = $(SRC_DIR)/lfa_core.c
+CLI_ENTRY  = $(SRC_DIR)/main.c
 
-# Usa o Python do venv local, se existir (criado com Python 3.15+ e Tk 9.1).
-# Fallback para python3 do sistema apenas se não houver venv.
-PYTHON ?= $(shell test -x .venv/bin/python && echo .venv/bin/python || echo python3)
+LIB_OBJS  = $(patsubst $(SRC_DIR)/%.c,$(BUILD_DIR)/%.o,$(LIB_SRCS))
+CORE_OBJ  = $(patsubst $(SRC_DIR)/%.c,$(BUILD_DIR)/%.o,$(CORE_ENTRY))
+CLI_OBJ   = $(patsubst $(SRC_DIR)/%.c,$(BUILD_DIR)/%.o,$(CLI_ENTRY))
 
-.PHONY: all clean run gui gui-deps
+# ==============================================================================
+# Alvos Principais
+# ==============================================================================
+.PHONY: all dirs objs core cli gui run gui-deps clean
 
-# "make" / "make all": compila ambos os binários
-all: $(INTERACTIVE_BIN) $(LFA_CORE_BIN)
+all: core
 
-# CLI interativo (backend antigo, formato .af e menu)
-$(INTERACTIVE_BIN): $(COMMON_OBJS) $(MAIN_OBJ)
-	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS)
+# Cria pastas de forma portátil (sem gerar pasta "-p" no Windows)
+dirs:
+	@$(PYTHON) -c "import os; [os.makedirs(d, exist_ok=True) for d in ('$(BUILD_DIR)', '$(BIN_DIR)', '$(OUT_DIR)')]"
 
-# CLI JSON (backend para a GUI em Python)
-$(LFA_CORE_BIN): $(COMMON_OBJS) $(LFA_CORE_OBJ) | $(BIN_DIR) $(OUT_DIR)
-	$(CC) $(CFLAGS) -o $@ $(COMMON_OBJS) $(LFA_CORE_OBJ) $(LDFLAGS)
-	@echo "-> Binário gerado: $@"
+# 1. Compila apenas os arquivos objeto (.c + include/*.h -> build/*.o)
+objs: dirs $(LIB_OBJS) $(CORE_OBJ)
+	@echo "-> Objetos (.o) compilados em $(BUILD_DIR)/"
 
-$(OBJ_DIR)/%.o: $(SRC_DIR)/%.c | $(OBJ_DIR)
-	$(CC) $(CFLAGS) -c -o $@ $<
+# Regra genérica de compilação incremental: recompila o .o se o .c ou qualquer .h mudar
+$(BUILD_DIR)/%.o: $(SRC_DIR)/%.c $(HEADERS) | dirs
+	$(CC) $(CFLAGS) -c $< -o $@
 
-$(OBJ_DIR):
-	mkdir -p $(OBJ_DIR)
+# 2. Linka os .o no executável esperado pela GUI (bin/lfa_core.exe ou bin/lfa_core)
+core: dirs $(TARGET_CORE)
 
-$(BIN_DIR):
-	mkdir -p $(BIN_DIR)
+$(TARGET_CORE): $(LIB_OBJS) $(CORE_OBJ)
+	$(CC) $(CFLAGS) $^ -o $@
+	@echo "-> Core C compilado com sucesso em: $@"
 
-$(OUT_DIR):
-	mkdir -p $(OUT_DIR)
+# (Opcional) Compila o executável de terminal a partir de src/main.c
+cli: dirs $(TARGET_CLI)
 
-# Sobe a GUI (exige $(LFA_CORE_BIN) compilado)
-run gui: $(LFA_CORE_BIN)
+$(TARGET_CLI): $(LIB_OBJS) $(CLI_OBJ)
+	$(CC) $(CFLAGS) $^ -o $@
+	@echo "-> CLI C compilada com sucesso em: $@"
+
+# 3. Compila os .o + core C e abre a interface gráfica Python
+gui: core
 	$(PYTHON) $(SRC_DIR)/gui/main.py
 
+run: gui
+
+# Instala dependências do frontend Python
 gui-deps:
 	$(PYTHON) -m pip install -r requirements.txt
 
+# Remove .o e binários preservando .gitkeep
 clean:
-	rm -rf $(OBJ_DIR) $(INTERACTIVE_BIN) $(LFA_CORE_BIN)
+	@$(PYTHON) -c "import pathlib; [p.unlink() for d in ('$(BUILD_DIR)', '$(BIN_DIR)') if pathlib.Path(d).exists() for p in pathlib.Path(d).glob('*') if p.is_file() and p.name != '.gitkeep']"
+	@echo "-> Limpeza de $(BUILD_DIR)/ e $(BIN_DIR)/ concluida."

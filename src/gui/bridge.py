@@ -43,7 +43,9 @@ class CEngineBridge:
             }
 
         try:
-            result = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+            result = subprocess.run(cmd, capture_output=True, text=True)
+            if result.returncode != 0:
+                raise RuntimeError(f"Erro na execução em C:\n{result.stderr}")
         except subprocess.TimeoutExpired:
             return {
                 "command": cmd_str,
