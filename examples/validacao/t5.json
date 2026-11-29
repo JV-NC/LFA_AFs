@@ -1,8 +1,9 @@
 {
   "automato1": {
+    "tipo": "AFD",
     "alfabeto": ["a", "b"],
     "estados": ["q0", "q1"],
-    "estados-finais": ["q1"],
+    "estados-finais": ["q0"],
     "estado-inicial": "q0",
     "transicoes": [
       ["q0", "q0", "a"],
@@ -10,6 +11,6 @@
       ["q1", "q0", "a"],
       ["q1", "q1", "b"]
     ],
-    "descricao": "exemplo descricao"
+    "descricao": "complemento(AFD: termina em b (complemento = nao termina em b, i.e., termina em a OU vazio))"
   }
 }

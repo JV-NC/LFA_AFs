@@ -1,0 +1,30 @@
+{
+  "automato1": {
+    "tipo": "AFD",
+    "alfabeto": ["a", "b"],
+    "estados": ["q0", "q1", "q2", "q3", "q4", "q5", "q6", "q7", "q8"],
+    "estados-finais": ["q0", "q1", "q2", "q4", "q7"],
+    "estado-inicial": "q0",
+    "transicoes": [
+      ["q0", "q3", "a"],
+      ["q0", "q1", "b"],
+      ["q1", "q3", "a"],
+      ["q1", "q1", "b"],
+      ["q2", "q5", "a"],
+      ["q2", "q2", "b"],
+      ["q3", "q0", "a"],
+      ["q3", "q4", "b"],
+      ["q4", "q0", "a"],
+      ["q4", "q4", "b"],
+      ["q5", "q2", "a"],
+      ["q5", "q5", "b"],
+      ["q6", "q6", "a"],
+      ["q6", "q7", "b"],
+      ["q7", "q6", "a"],
+      ["q7", "q7", "b"],
+      ["q8", "q8", "a"],
+      ["q8", "q8", "b"]
+    ],
+    "descricao": "uniao(automato1: numero par de a's, automato2: termina em b)"
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "automato1": {
+    "tipo": "AFN",
+    "alfabeto": ["a", "b"],
+    "estados": ["q0", "q1", "q2"],
+    "estados-finais": ["q0", "q1", "q2"],
+    "estado-inicial": "q0",
+    "estados-iniciais": ["q0", "q1", "q2"],
+    "transicoes": [
+      ["q0", "q1", "a"],
+      ["q0", "q2", "b"],
+      ["q1", "q1", "a"],
+      ["q2", "q2", "b"]
+    ],
+    "descricao": "AFNλ->AFN(AFN-lambda que aceita a* | b* (L = cadeias de a's OU cadeias de b's))"
+  }
+}

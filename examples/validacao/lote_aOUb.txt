@@ -1,0 +1,15 @@
+Relatório de testes — AFN-lambda que aceita a* | b* (L = cadeias de a's OU cadeias de b's)
+----------------------------------------
+a                                        ACEITA
+b                                        ACEITA
+aa                                       ACEITA
+bb                                       ACEITA
+aaa                                      ACEITA
+bbb                                      ACEITA
+ab                                       REJEITADA
+ba                                       REJEITADA
+aab                                      REJEITADA
+abb                                      REJEITADA
+λ                                       ACEITA
+----------------------------------------
+Total: 11  |  Aceitas: 7  |  Rejeitadas: 4
