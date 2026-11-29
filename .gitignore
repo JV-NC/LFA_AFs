@@ -64,9 +64,4 @@ secrets.json
 .claude/.credentials.json
 
 # ─── Documentos de arquitetura / notas internas de desenvolvimento ──
-CLAUDE-GRUPO1-CONVERSOES.md
-CLAUDE-GRUPO2-OPERACOES.md
-CLAUDE-GRUPO3-SIMULADOR.md
-CORRECOES.md
-MODIFICAÇÕES.md
-plano_desenvolvimento_arquitetura_lfa.md
+docs/notas/
