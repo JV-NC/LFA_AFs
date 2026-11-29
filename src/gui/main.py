@@ -19,6 +19,9 @@ from visualizer import (
     render_automaton_to_image,
 )
 
+# Nome da opção do seletor que mostra o resultado da última operação
+RESULT_KEY = "resultado"
+
 ctk.set_appearance_mode("dark")
 ctk.set_default_color_theme("blue")
 
@@ -35,7 +38,7 @@ class LFAStudioApp(ctk.CTk):
 
         self.bridge = CEngineBridge()
         self.source_json_path: str | None = None
-        self.view_json_path: str | None = None
+        self.result_json_path: str | None = None
         self.current_batch_path: str | None = None
         self.current_rendered_png: str | None = None
         self.current_automaton_key: str = "automato1"
@@ -172,11 +175,9 @@ class LFAStudioApp(ctk.CTk):
                 return
 
             self.source_json_path = filepath
-            self.view_json_path = filepath
+            self.result_json_path = None
             self.sidebar.set_loaded_filename(Path(filepath).name)
-            self.automaton_selector.configure(values=keys)
-            self.current_automaton_key = keys[0]
-            self.automaton_selector.set(self.current_automaton_key)
+            self._update_selector(keys[0])
 
             self.runner_panel.append_log(f"> JSON carregado: {Path(filepath).name} ({', '.join(keys)})")
             self._refresh_view()
@@ -184,25 +185,34 @@ class LFAStudioApp(ctk.CTk):
             messagebox.showerror("Erro ao ler JSON", str(exc))
             self.runner_panel.append_log(f"[ERRO] Falha ao carregar JSON: {exc}")
 
+    def _selected_input(self) -> tuple[str, str]:
+        """(arquivo, chave) do autômato selecionado: um do arquivo carregado ou o resultado."""
+        if self.current_automaton_key == RESULT_KEY and self.result_json_path:
+            return self.result_json_path, "automato1"
+        return self.source_json_path, self.current_automaton_key
+
+    def _update_selector(self, selected: str) -> None:
+        """Opções do seletor: autômatos do arquivo + "resultado" (se já houver)."""
+        values = get_available_automata_keys(self.source_json_path)
+        if self.result_json_path:
+            values.append(RESULT_KEY)
+        self.automaton_selector.configure(values=values)
+        self.current_automaton_key = selected
+        self.automaton_selector.set(selected)
+
     def _on_automaton_key_change(self, selected_key: str) -> None:
         self.current_automaton_key = selected_key
-        if self.view_json_path:
+        if self.source_json_path:
             self._refresh_view()
 
     def _refresh_view(self) -> None:
-        if not self.view_json_path:
+        if not self.source_json_path:
             return
+        json_path, key = self._selected_input()
 
         try:
-            data = load_automaton_data(self.view_json_path)
-            if self.current_automaton_key not in data:
-                keys = [k for k, v in data.items() if isinstance(v, dict)]
-                if not keys:
-                    return
-                self.current_automaton_key = keys[0]
-                self.automaton_selector.configure(values=keys)
-                self.automaton_selector.set(self.current_automaton_key)
-            af = data[self.current_automaton_key]
+            data = load_automaton_data(json_path)
+            af = data[key]
             estados = ", ".join(af.get("estados", [])) or "-"
             alfabeto = ", ".join(af.get("alfabeto", [])) or "-"
             inicial = af.get("estados-iniciais", af.get("estado-inicial", "-"))
@@ -224,9 +234,9 @@ class LFAStudioApp(ctk.CTk):
         try:
             out_png = self.bridge.output_dir / f"preview_{self.current_automaton_key}.png"
             rendered_file = render_automaton_to_image(
-                json_path=self.view_json_path,
+                json_path=json_path,
                 output_image_path=str(out_png),
-                automaton_key=self.current_automaton_key,
+                automaton_key=key,
                 dark_mode=True,
             )
             self.current_rendered_png = rendered_file
@@ -299,22 +309,22 @@ class LFAStudioApp(ctk.CTk):
                 )
 
         try:
-            # Toda operação é sempre executada em cima do JSON ORIGINAL carregado,
-            # nunca do resultado da operação anterior. Isso garante que união →
-            # interseção → subtração recomecem do mesmo par de autômatos.
-            res = self.bridge.run_operation(flag=flag, input_json=self.source_json_path)
-            self.runner_panel.append_log(f"\n[OPERAÇÃO] {op_name}")
+            # Binárias: sempre automato1 e automato2 do arquivo carregado.
+            # Unárias: o autômato selecionado (pode ser o resultado, para encadear).
+            if flag in binary_flags:
+                input_json, key, entrada = self.source_json_path, None, "automato1 e automato2"
+            else:
+                input_json, key = self._selected_input()
+                entrada = self.current_automaton_key
+
+            res = self.bridge.run_operation(flag=flag, input_json=input_json, key=key)
+            self.runner_panel.append_log(f"\n[OPERAÇÃO] {op_name} — entrada: {entrada}")
             self.runner_panel.append_log(f"$ {res['command']}")
             self.runner_panel.append_log(f"> {res['stdout']} (exit={res['returncode']})")
 
             if not res["mock"] and res.get("output_json"):
-                output_path = str(res["output_json"])
-                self.view_json_path = output_path
-                result_keys = get_available_automata_keys(output_path)
-                if result_keys:
-                    self.automaton_selector.configure(values=result_keys)
-                    self.current_automaton_key = result_keys[0]
-                    self.automaton_selector.set(self.current_automaton_key)
+                self.result_json_path = str(res["output_json"])
+                self._update_selector(RESULT_KEY)
                 self._refresh_view()
         except Exception as exc:
             messagebox.showerror("Erro na Operação", str(exc))
@@ -326,8 +336,11 @@ class LFAStudioApp(ctk.CTk):
 
         display_word = "λ (vazia)" if word in ("", "&") else word
         try:
-            res = self.bridge.test_word(word=word, input_json=self.view_json_path)
-            self.runner_panel.append_log(f"\n[TESTE UNITÁRIO] Palavra: {display_word}")
+            json_path, key = self._selected_input()
+            res = self.bridge.test_word(word=word, input_json=json_path, key=key)
+            self.runner_panel.append_log(
+                f"\n[TESTE UNITÁRIO] Palavra: {display_word} — em: {self.current_automaton_key}"
+            )
             self.runner_panel.append_log(f"$ {res['command']}")
             self.runner_panel.append_log(f"> {res['stdout']}")
 
@@ -365,11 +378,13 @@ class LFAStudioApp(ctk.CTk):
             return
 
         try:
+            json_path, key = self._selected_input()
             res = self.bridge.test_batch(
                 batch_txt=self.current_batch_path,
-                input_json=self.view_json_path,
+                input_json=json_path,
+                key=key,
             )
-            self.runner_panel.append_log("\n[TESTE EM LOTE]")
+            self.runner_panel.append_log(f"\n[TESTE EM LOTE] em: {self.current_automaton_key}")
             self.runner_panel.append_log(f"$ {res['command']}")
             self.runner_panel.append_log(f"> {res['stdout']}")
         except Exception as exc:
@@ -381,9 +396,10 @@ class LFAStudioApp(ctk.CTk):
     # ------------------------------------------------------------------
     def export_automaton_json(self) -> None:
         """Exporta o autômato atual em um arquivo .json no padrão oficial de entrada."""
-        if not self.view_json_path:
+        if not self.source_json_path:
             messagebox.showinfo("Exportar AF", "Carregue um autômato antes de exportar.")
             return
+        json_path, key = self._selected_input()
 
         default_name = f"{self.current_automaton_key}_exportado.json"
         dest = filedialog.asksaveasfilename(
@@ -398,9 +414,9 @@ class LFAStudioApp(ctk.CTk):
 
         try:
             saved_path = export_automaton_to_json(
-                source_json_path=self.view_json_path,
+                source_json_path=json_path,
                 dest_json_path=dest,
-                automaton_key=self.current_automaton_key,
+                automaton_key=key,
             )
             self.runner_panel.append_log(
                 f"> AF '{self.current_automaton_key}' exportado como JSON em: {saved_path}"
@@ -412,9 +428,10 @@ class LFAStudioApp(ctk.CTk):
 
     def export_diagram_image(self) -> None:
         """Exporta o diagrama visual do autômato atual via Graphviz."""
-        if not self.view_json_path:
+        if not self.source_json_path:
             messagebox.showinfo("Exportar Diagrama", "Carregue um autômato antes de exportar o diagrama.")
             return
+        json_path, key = self._selected_input()
 
         default_name = f"diagrama_{self.current_automaton_key}.png"
         dest = filedialog.asksaveasfilename(
@@ -433,9 +450,9 @@ class LFAStudioApp(ctk.CTk):
 
         try:
             saved_path = render_automaton_to_image(
-                json_path=self.view_json_path,
+                json_path=json_path,
                 output_image_path=dest,
-                automaton_key=self.current_automaton_key,
+                automaton_key=key,
                 dark_mode=False,
             )
             self.runner_panel.append_log(

@@ -94,8 +94,10 @@ class CEngineBridge:
         flag: str,
         input_json: str,
         output_filename: str = "resultado.json",
+        key: Optional[str] = None,
     ) -> dict:
-        """Executa operações de conversão ou teoria dos conjuntos."""
+        """Executa operações de conversão ou teoria dos conjuntos.
+        `key` escolhe o autômato do arquivo nas operações unárias (ex.: "automato2")."""
         output_json = self.output_dir / output_filename
         cmd = [
             str(self.exe_path),
@@ -104,12 +106,12 @@ class CEngineBridge:
             str(input_json),
             "-o",
             str(output_json),
-        ]
+        ] + (["-k", key] if key else [])
         response = self._executar_subprocess(cmd)
         response["output_json"] = output_json if output_json.exists() else None
         return response
 
-    def test_word(self, word: str, input_json: str) -> dict:
+    def test_word(self, word: str, input_json: str, key: Optional[str] = None) -> dict:
         """Executa o teste unitário de uma palavra (--testar-palavra)."""
         cmd = [
             str(self.exe_path),
@@ -117,7 +119,7 @@ class CEngineBridge:
             word,
             "-i",
             str(input_json),
-        ]
+        ] + (["-k", key] if key else [])
         return self._executar_subprocess(cmd)
 
     def test_batch(
@@ -125,6 +127,7 @@ class CEngineBridge:
         batch_txt: str,
         input_json: str,
         output_filename: str = "relatorio.txt",
+        key: Optional[str] = None,
     ) -> dict:
         """Executa o teste em lote a partir de um arquivo .txt (--testar-lote)."""
         output_txt = self.output_dir / output_filename
@@ -136,7 +139,7 @@ class CEngineBridge:
             str(input_json),
             "-o",
             str(output_txt),
-        ]
+        ] + (["-k", key] if key else [])
         response = self._executar_subprocess(cmd)
         response["output_txt"] = output_txt if output_txt.exists() else None
         return response

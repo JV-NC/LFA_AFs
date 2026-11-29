@@ -505,9 +505,10 @@ done:
 
 /* Carrega o arquivo; qualquer erro recusa o arquivo inteiro (retorna NULL) */
 
-AF **af_load_json(const char *filepath, char ***out_names, int *out_count) {
+AF **af_load_json_keys(const char *filepath, char ***out_names, char ***out_keys, int *out_count) {
     *out_count = 0;
     *out_names = NULL;
+    if (out_keys) *out_keys = NULL;
 
     FILE *fp = fopen(filepath, "rb");
     if (!fp) {
@@ -526,7 +527,7 @@ AF **af_load_json(const char *filepath, char ***out_names, int *out_count) {
     fclose(fp);
 
     AF **afs = NULL;
-    char **names = NULL;
+    char **names = NULL, **keys = NULL;
     int count = 0, cap = 0;
     bool ok = true;
     const char *start, *end, *p;
@@ -583,16 +584,17 @@ AF **af_load_json(const char *filepath, char ***out_names, int *out_count) {
 
         char *af_name = NULL;
         AF *af = parse_one_automaton(val, val_end - 1, key, &af_name);
-        free(key);
-        if (!af) { ok = false; break; }
+        if (!af) { free(key); ok = false; break; }
 
         if (count >= cap) {
             cap = cap ? cap * 2 : 4;
             afs   = realloc(afs,   cap * sizeof(AF *));
             names = realloc(names, cap * sizeof(char *));
+            keys  = realloc(keys,  cap * sizeof(char *));
         }
         afs[count]   = af;
         names[count] = af_name ? af_name : strdup("automato");
+        keys[count]  = key;
         count++;
 
         p = skip_ws(val_end);
@@ -607,14 +609,25 @@ AF **af_load_json(const char *filepath, char ***out_names, int *out_count) {
 finish:
     free(json);
     if (!ok) {
-        for (int i = 0; i < count; i++) { af_free(afs[i]); free(names[i]); }
+        for (int i = 0; i < count; i++) { af_free(afs[i]); free(names[i]); free(keys[i]); }
         free(afs);
         free(names);
+        free(keys);
         return NULL;
     }
     *out_count = count;
     *out_names = names;
+    if (out_keys) {
+        *out_keys = keys;
+    } else {
+        for (int i = 0; i < count; i++) free(keys[i]);
+        free(keys);
+    }
     return afs;
+}
+
+AF **af_load_json(const char *filepath, char ***out_names, int *out_count) {
+    return af_load_json_keys(filepath, out_names, NULL, out_count);
 }
 
 /* ═══════════════════════════════════════════════════════════════════

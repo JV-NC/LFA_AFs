@@ -7,6 +7,9 @@
  *    lfa_core --testar-lote <lote.txt>  -i <in.json> -o <relatorio.txt>
  *    lfa_core --validar -i <in.json>
  *
+ *  -k <chave> escolhe o autômato do arquivo (ex.: automato2) nas operações
+ *  unárias e nos testes; sem -k usa o primeiro.
+ *
  *  Flags suportadas:
  *    --remover-mult-iniciais   AFN com múltiplos iniciais → AFN-λ
  *    --remover-lambda          AFN-λ → AFN
@@ -63,19 +66,48 @@ static void free_many(AF **afs, char **names, int count) {
     free(names);
 }
 
+/* Autômato escolhido com -k (ex.: "automato2"); sem -k usa o primeiro */
+static const char *g_key = NULL;
+
+/* Carrega o arquivo e devolve em *idx a posição do autômato escolhido */
+static AF **load_selected(const char *in_path, char ***names, int *count, int *idx) {
+    char **keys = NULL;
+    AF **afs = af_load_json_keys(in_path, names, &keys, count);
+    *idx = 0;
+    if (!afs) return NULL;
+
+    int found = g_key ? -1 : 0;
+    for (int i = 0; g_key && i < *count; i++) {
+        if (strcmp(keys[i], g_key) == 0) found = i;
+    }
+    if (found < 0) {
+        fprintf(stderr, "[erro] o arquivo não tem o autômato \"%s\".\n", g_key);
+    }
+    for (int i = 0; i < *count; i++) free(keys[i]);
+    free(keys);
+    if (found < 0) {
+        free_many(afs, *names, *count);
+        *names = NULL;
+        *count = 0;
+        return NULL;
+    }
+    *idx = found;
+    return afs;
+}
+
 /* Operações unárias: carrega 1 AF, aplica função, salva. */
 static int run_unary(const char *in_path, const char *out_path,
                      AF *(*fn)(const AF *), const char *op_label) {
     char **names = NULL;
-    int count = 0;
-    AF **afs = af_load_json(in_path, &names, &count);
+    int count = 0, idx = 0;
+    AF **afs = load_selected(in_path, &names, &count, &idx);
     if (!afs || count < 1) {
         fprintf(stderr, "[lfa_core] Falha ao carregar '%s'.\n", in_path);
         free_many(afs, names, count);
         return 2;
     }
 
-    AF *out = fn(afs[0]);
+    AF *out = fn(afs[idx]);
     if (!out) {
         fprintf(stderr, "[lfa_core] Operação '%s' retornou erro.\n", op_label);
         free_many(afs, names, count);
@@ -83,7 +115,7 @@ static int run_unary(const char *in_path, const char *out_path,
     }
 
     char result_name[128];
-    snprintf(result_name, sizeof(result_name), "%s(%s)", op_label, names[0]);
+    snprintf(result_name, sizeof(result_name), "%s(%s)", op_label, names[idx]);
     int rc = save_single(out, result_name, out_path);
     if (rc != 0) {
         fprintf(stderr, "[lfa_core] Falha ao gravar '%s'.\n", out_path);
@@ -133,8 +165,8 @@ static int run_binary(const char *in_path, const char *out_path,
 /* Teste de palavra única: imprime ACEITA ou REJEITADA. */
 static int run_test_word(const char *in_path, const char *word) {
     char **names = NULL;
-    int count = 0;
-    AF **afs = af_load_json(in_path, &names, &count);
+    int count = 0, idx = 0;
+    AF **afs = load_selected(in_path, &names, &count, &idx);
     if (!afs || count < 1) {
         fprintf(stderr, "[lfa_core] Falha ao carregar '%s'.\n", in_path);
         free_many(afs, names, count);
@@ -147,7 +179,7 @@ static int run_test_word(const char *in_path, const char *word) {
         w = "";
     }
 
-    bool ok = simulate_word(afs[0], w);
+    bool ok = simulate_word(afs[idx], w);
     printf("%s\n", ok ? "ACEITA" : "REJEITADA");
 
     free_many(afs, names, count);
@@ -157,8 +189,8 @@ static int run_test_word(const char *in_path, const char *word) {
 /* Teste em lote: lê .txt (uma palavra por linha) e grava relatório. */
 static int run_test_batch(const char *in_path, const char *batch_path, const char *out_path) {
     char **names = NULL;
-    int count = 0;
-    AF **afs = af_load_json(in_path, &names, &count);
+    int count = 0, idx = 0;
+    AF **afs = load_selected(in_path, &names, &count, &idx);
     if (!afs || count < 1) {
         fprintf(stderr, "[lfa_core] Falha ao carregar '%s'.\n", in_path);
         free_many(afs, names, count);
@@ -180,7 +212,7 @@ static int run_test_batch(const char *in_path, const char *batch_path, const cha
         return 2;
     }
 
-    fprintf(out, "Relatório de testes — %s\n", names[0]);
+    fprintf(out, "Relatório de testes — %s\n", names[idx]);
     fprintf(out, "----------------------------------------\n");
 
     char buf[1024];
@@ -193,7 +225,7 @@ static int run_test_batch(const char *in_path, const char *batch_path, const cha
         const char *w = buf;
         if (strcmp(w, "&") == 0 || strcmp(w, "lambda") == 0 || strcmp(w, "λ") == 0) w = "";
 
-        bool ok = simulate_word(afs[0], w);
+        bool ok = simulate_word(afs[idx], w);
         const char *display = (w[0] == '\0') ? "λ" : w;
         fprintf(out, "%-40s %s\n", display, ok ? "ACEITA" : "REJEITADA");
 
@@ -257,6 +289,7 @@ int main(int argc, char **argv) {
     const char *flag     = argv[1];
     const char *in_path  = arg_value(argc, argv, "-i");
     const char *out_path = arg_value(argc, argv, "-o");
+    g_key = arg_value(argc, argv, "-k");
 
     if (!in_path) {
         fprintf(stderr, "[lfa_core] Falta '-i <arquivo.json>'.\n");
