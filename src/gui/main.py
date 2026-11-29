@@ -151,6 +151,19 @@ class LFAStudioApp(ctk.CTk):
         if not filepath:
             return
 
+        # Valida no C antes de abrir; com erro, mostra o pop-up e não abre
+        valido, mensagem = self.bridge.validate_json(filepath)
+        if not valido:
+            messagebox.showerror(
+                "Arquivo inválido",
+                f"O arquivo '{Path(filepath).name}' não foi aberto porque tem um erro:\n\n"
+                f"{mensagem}",
+            )
+            self.runner_panel.append_log(f"[ERRO] {Path(filepath).name} recusado: {mensagem}")
+            return
+        if mensagem.startswith("[AVISO]"):
+            self.runner_panel.append_log(mensagem)
+
         try:
             keys = get_available_automata_keys(filepath)
             if not keys:

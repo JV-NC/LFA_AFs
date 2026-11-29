@@ -43,7 +43,10 @@ class CEngineBridge:
             }
 
         try:
-            result = subprocess.run(cmd, capture_output=True, text=True)
+            # O C imprime em UTF-8 (senão os acentos saem trocados no Windows)
+            result = subprocess.run(
+                cmd, capture_output=True, text=True, encoding="utf-8", errors="replace"
+            )
             if result.returncode != 0:
                 raise RuntimeError(f"Erro na execução em C:\n{result.stderr}")
         except subprocess.TimeoutExpired:
@@ -62,6 +65,29 @@ class CEngineBridge:
             "stderr": result.stderr.strip(),
             "mock": False,
         }
+
+    def validate_json(self, input_json: str) -> tuple[bool, str]:
+        """Roda `lfa_core --validar`. Retorna (válido, resumo ou motivo do erro)."""
+        if not self.is_binary_ready():
+            return True, "[AVISO] Binário C não compilado: o arquivo não foi validado."
+
+        result = subprocess.run(
+            [str(self.exe_path), "--validar", "-i", str(input_json)],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        if result.returncode == 0:
+            return True, result.stdout.strip()
+
+        # Troca o caminho completo pelo nome do arquivo no pop-up
+        nome = Path(input_json).name
+        linhas = []
+        for linha in result.stderr.strip().splitlines():
+            linha = linha.removeprefix("[erro] ").replace(str(input_json), nome)
+            linhas.append(linha)
+        return False, "\n".join(linhas) or "O arquivo não pôde ser lido."
 
     def run_operation(
         self,

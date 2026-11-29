@@ -277,24 +277,58 @@ AF *afn_to_afd(const AF *src) {
 AF *afd_minimize(const AF *src) {
     if (!src || src->type != AF_TYPE_AFD) return NULL;
 
-    int n = src->num_states;
+    int orig_init = stateset_first(src->initial_states);
+    if (orig_init < 0) return NULL;
+
     int nsym = src->num_symbols;
 
-    /* Tabela de distinção: distinguishable[i][j] = true se i e j são distintos */
+    /* Passo 1: estados alcançáveis (BFS a partir do inicial) */
+    int *map = malloc(src->num_states * sizeof(int));   /* src → índice novo */
+    int *queue = malloc(src->num_states * sizeof(int)); /* índice novo → src */
+    for (int s = 0; s < src->num_states; s++) map[s] = -1;
+
+    int r = 0;
+    map[orig_init] = r;
+    queue[r++] = orig_init;
+    for (int head = 0; head < r; head++) {
+        int s = queue[head];
+        for (int a = 0; a < nsym; a++) {
+            int d = stateset_first(src->transitions[s][a]);
+            if (d >= 0 && map[d] < 0) {
+                map[d] = r;
+                queue[r++] = d;
+            }
+        }
+    }
+
+    /* Passo 2: completa com estado poço (índice r); transição ausente vai para ele */
+    int n = r + 1;
+    int trap = r;
+    int **delta = malloc(n * sizeof(int *));
+    bool *final = calloc(n, sizeof(bool));
+    for (int i = 0; i < n; i++) {
+        delta[i] = malloc(nsym * sizeof(int));
+        for (int a = 0; a < nsym; a++) {
+            if (i == trap) { delta[i][a] = trap; continue; }
+            int d = stateset_first(src->transitions[queue[i]][a]);
+            delta[i][a] = (d >= 0) ? map[d] : trap;
+        }
+        final[i] = (i != trap) && src->is_final[queue[i]];
+    }
+
+    /* Passo 3: tabela de distinção */
     bool **dist = calloc(n, sizeof(bool *));
     for (int i = 0; i < n; i++) dist[i] = calloc(n, sizeof(bool));
 
-    /* Passo 1: marcar pares (final, não-final) */
     for (int i = 0; i < n; i++) {
         for (int j = i + 1; j < n; j++) {
-            if (src->is_final[i] != src->is_final[j]) {
+            if (final[i] != final[j]) {
                 dist[i][j] = true;
                 dist[j][i] = true;
             }
         }
     }
 
-    /* Passo 2: iterar até convergir */
     bool changed = true;
     while (changed) {
         changed = false;
@@ -302,10 +336,8 @@ AF *afd_minimize(const AF *src) {
             for (int j = i + 1; j < n; j++) {
                 if (dist[i][j]) continue;
                 for (int a = 0; a < nsym; a++) {
-                    int di = stateset_first(src->transitions[i][a]);
-                    int dj = stateset_first(src->transitions[j][a]);
-                    if (di < 0) di = i; /* estado morto → fica nele mesmo */
-                    if (dj < 0) dj = j;
+                    int di = delta[i][a];
+                    int dj = delta[j][a];
                     if (di != dj && dist[di][dj]) {
                         dist[i][j] = true;
                         dist[j][i] = true;
@@ -317,8 +349,8 @@ AF *afd_minimize(const AF *src) {
         }
     }
 
-    /* Passo 3: agrupar estados equivalentes */
-    int *group = calloc(n, sizeof(int));
+    /* Passo 4: agrupar estados equivalentes */
+    int *group = malloc(n * sizeof(int));
     for (int i = 0; i < n; i++) group[i] = -1;
 
     int num_groups = 0;
@@ -326,49 +358,45 @@ AF *afd_minimize(const AF *src) {
         if (group[i] >= 0) continue;
         group[i] = num_groups;
         for (int j = i + 1; j < n; j++) {
-            if (!dist[i][j]) {
-                group[j] = num_groups;
-            }
+            if (!dist[i][j]) group[j] = num_groups;
         }
         num_groups++;
     }
 
-    /* Passo 4: construir AFD minimizado */
-    AF *min = af_create(AF_TYPE_AFD, num_groups, nsym, src->symbols);
-
-    /* Estado inicial */
-    int orig_init = stateset_first(src->initial_states);
-    stateset_add(min->initial_states, group[orig_init]);
-
-    /* Estados finais */
-    for (int i = 0; i < n; i++) {
-        if (src->is_final[i]) {
-            min->is_final[group[i]] = true;
-        }
+    /* Descarta o grupo do poço, a menos que contenha o inicial */
+    int trap_group = (group[trap] == group[0]) ? -1 : group[trap];
+    int *out_idx = malloc(num_groups * sizeof(int));
+    int out_n = 0;
+    for (int g = 0; g < num_groups; g++) {
+        out_idx[g] = (g == trap_group) ? -1 : out_n++;
     }
 
-    /* Transições */
-    bool **added = calloc(num_groups, sizeof(bool *));
-    for (int g = 0; g < num_groups; g++) added[g] = calloc(nsym, sizeof(bool));
+    /* Passo 5: construir AFD minimizado */
+    AF *min = af_create(AF_TYPE_AFD, out_n, nsym, src->symbols);
+    stateset_add(min->initial_states, out_idx[group[0]]);
 
+    bool *done = calloc(num_groups, sizeof(bool));
     for (int i = 0; i < n; i++) {
-        int gi = group[i];
+        int g = group[i];
+        if (out_idx[g] < 0 || done[g]) continue;
+        done[g] = true;
+        min->is_final[out_idx[g]] = final[i];
         for (int a = 0; a < nsym; a++) {
-            if (added[gi][a]) continue;
-            int dest = stateset_first(src->transitions[i][a]);
-            if (dest >= 0) {
-                af_add_transition(min, gi, a, group[dest]);
-                added[gi][a] = true;
-            }
+            int dg = out_idx[group[delta[i][a]]];
+            if (dg >= 0) af_add_transition(min, out_idx[g], a, dg);
         }
     }
 
     /* Cleanup */
-    for (int i = 0; i < n; i++) free(dist[i]);
+    for (int i = 0; i < n; i++) { free(dist[i]); free(delta[i]); }
     free(dist);
+    free(delta);
+    free(final);
     free(group);
-    for (int g = 0; g < num_groups; g++) free(added[g]);
-    free(added);
+    free(out_idx);
+    free(done);
+    free(map);
+    free(queue);
 
     return min;
 }

@@ -98,6 +98,11 @@ AF *af_load(const char *filepath) {
         tok = strtok(NULL, " \t");
     }
 
+    /* AFD só pode ter um estado inicial: com 2+ iniciais trata como AFN */
+    if (af->type == AF_TYPE_AFD && af->initial_states->count > 1) {
+        af->type = AF_TYPE_AFN;
+    }
+
     /* Linha 5: estados finais */
     trimmed = next_line(fp, line, MAX_LINE);
     if (!trimmed) { fclose(fp); af_free(af); return NULL; }

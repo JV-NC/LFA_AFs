@@ -1,0 +1,23 @@
+{
+  "automato1": {
+    "alfabeto": ["a", "b"],
+    "estados": ["q0", "q1"],
+    "estado-inicial": "q0",
+    "estados-finais": ["q1"],
+    "transicoes": [
+      ["q0", "q1", "b"],
+      ["q1", "q1", "b"]
+    ],
+    "descricao": "automato1 esta correto"
+  },
+  "automato2": {
+    "alfabeto": ["a", "b"],
+    "estados": ["p0", "p1"],
+    "estado-inicial": "p0",
+    "estados-finais": ["p2"],
+    "transicoes": [
+      ["p0", "p1", "a"]
+    ],
+    "descricao": "ERRO: o estado final p2 nao existe (o arquivo inteiro e recusado)"
+  }
+}

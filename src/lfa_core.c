@@ -5,6 +5,7 @@
  *    lfa_core <flag> -i <in.json> [-o <out.json>]
  *    lfa_core --testar-palavra <palavra> -i <in.json>
  *    lfa_core --testar-lote <lote.txt>  -i <in.json> -o <relatorio.txt>
+ *    lfa_core --validar -i <in.json>
  *
  *  Flags suportadas:
  *    --remover-mult-iniciais   AFN com múltiplos iniciais → AFN-λ
@@ -15,6 +16,7 @@
  *    --uniao                   A ∪ B  (dois autômatos no mesmo JSON)
  *    --intersecao              A ∩ B
  *    --subtracao               A − B
+ *    --validar                 só confere o JSON (OK ou motivo do erro)
  *    --testar-palavra <w>      imprime ACEITA ou REJEITADA no stdout
  *    --testar-lote <lote.txt>  grava relatório texto em -o
  *
@@ -209,6 +211,23 @@ static int run_test_batch(const char *in_path, const char *batch_path, const cha
     return 0;
 }
 
+/* --validar: o parser já imprime o erro em stderr */
+static int run_validate(const char *in_path) {
+    char **names = NULL;
+    int count = 0;
+    AF **afs = af_load_json(in_path, &names, &count);
+    if (!afs) return 2;
+
+    printf("OK: %d autômato(s) válido(s)\n", count);
+    for (int i = 0; i < count; i++) {
+        const char *tipo = afs[i]->type == AF_TYPE_AFD ? "AFD"
+                         : afs[i]->type == AF_TYPE_AFN ? "AFN" : "AFN-λ";
+        printf("  automato%d: %s, %d estado(s) — %s\n", i + 1, tipo, afs[i]->num_states, names[i]);
+    }
+    free_many(afs, names, count);
+    return 0;
+}
+
 /* ── main ─────────────────────────────────────────────────────────── */
 
 static void print_usage(void) {
@@ -217,6 +236,7 @@ static void print_usage(void) {
         "  lfa_core <flag> -i <in.json> -o <out.json>\n"
         "  lfa_core --testar-palavra <palavra> -i <in.json>\n"
         "  lfa_core --testar-lote <lote.txt> -i <in.json> -o <relatorio.txt>\n"
+        "  lfa_core --validar -i <in.json>\n"
         "\n"
         "Flags:\n"
         "  --remover-mult-iniciais | --remover-lambda | --determinizar\n"
@@ -234,6 +254,10 @@ int main(int argc, char **argv) {
     if (!in_path) {
         fprintf(stderr, "[lfa_core] Falta '-i <arquivo.json>'.\n");
         return 1;
+    }
+
+    if (strcmp(flag, "--validar") == 0) {
+        return run_validate(in_path);
     }
 
     /* Operações unárias */
