@@ -19,10 +19,20 @@ def _ensure_graphviz_in_path() -> None:
             Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Graphviz" / "bin",
             Path(r"C:\Graphviz\bin"),
         ]
-        for bin_dir in candidates:
-            if (bin_dir / "dot.exe").exists():
-                os.environ["PATH"] = f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}"
-                return
+        exe_name = "dot.exe"
+    else:
+        candidates = [
+            Path("/opt/homebrew/bin"),
+            Path("/usr/local/bin"),
+            Path("/opt/local/bin"),
+            Path("/usr/bin"),
+        ]
+        exe_name = "dot"
+
+    for bin_dir in candidates:
+        if (bin_dir / exe_name).exists():
+            os.environ["PATH"] = f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}"
+            return
 
 
 def load_automaton_data(json_path: str) -> dict:

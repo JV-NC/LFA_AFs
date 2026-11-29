@@ -142,56 +142,88 @@ static AF *product_automaton(const AF *afd1, const AF *afd2, char mode) {
 
     /* Adicionamos um estado-trap implícito em cada AFD para absorver
      * transições faltantes (AFD parcial ou símbolo fora do alfabeto do AFD).
-     * O trap de A1 tem índice n1, o de A2 tem índice n2. */
-    int n1 = afd1->num_states + 1;   /* último índice = trap de A1 */
-    int n2 = afd2->num_states + 1;   /* último índice = trap de A2 */
+     * O trap de A1 tem índice n1-1, o de A2 tem índice n2-1.
+     * Depois construímos apenas os estados ALCANÇÁVEIS a partir do inicial,
+     * eliminando a explosão combinatória de pares não-reachable. */
+    int n1 = afd1->num_states + 1;
+    int n2 = afd2->num_states + 1;
     int trap1 = afd1->num_states;
     int trap2 = afd2->num_states;
-    int total = n1 * n2;
 
     /* Unifica alfabetos */
     char **merged_syms;
     int *idx1, *idx2;
     int merged_count = merge_alphabets(afd1, afd2, &merged_syms, &idx1, &idx2);
 
-    AF *prod = af_create(AF_TYPE_AFD, total, merged_count, merged_syms);
+    /* BFS no produto para descobrir só os estados alcançáveis.
+     * mapping[pair] = novo índice; pair = s1 * n2 + s2 */
+    int total_pairs = n1 * n2;
+    int *mapping = malloc(total_pairs * sizeof(int));
+    for (int i = 0; i < total_pairs; i++) mapping[i] = -1;
 
-    /* Estado inicial: (init1, init2) */
+    int *queue = malloc(total_pairs * sizeof(int));
+    int qhead = 0, qtail = 0;
+
     int i1 = stateset_first(afd1->initial_states);
     int i2 = stateset_first(afd2->initial_states);
-    stateset_add(prod->initial_states, i1 * n2 + i2);
+    int start = i1 * n2 + i2;
+    mapping[start] = 0;
+    queue[qtail++] = start;
+    int num_new = 1;
 
-    /* Estados finais: traps nunca são finais */
-    for (int s1 = 0; s1 < n1; s1++) {
-        bool f1 = (s1 != trap1) && afd1->is_final[s1];
-        for (int s2 = 0; s2 < n2; s2++) {
-            bool f2 = (s2 != trap2) && afd2->is_final[s2];
-            bool accept;
-            switch (mode) {
-                case 'U': accept = f1 || f2;  break;  /* união       */
-                case 'I': accept = f1 && f2;  break;  /* interseção  */
-                case 'D': accept = f1 && !f2; break;  /* diferença   */
-                default:  accept = false;     break;
+    while (qhead < qtail) {
+        int cur = queue[qhead++];
+        int s1 = cur / n2;
+        int s2 = cur % n2;
+        for (int a = 0; a < merged_count; a++) {
+            int d1 = (s1 == trap1) ? trap1 : afd_step(afd1, s1, idx1[a]);
+            int d2 = (s2 == trap2) ? trap2 : afd_step(afd2, s2, idx2[a]);
+            if (d1 < 0) d1 = trap1;
+            if (d2 < 0) d2 = trap2;
+            int next = d1 * n2 + d2;
+            if (mapping[next] < 0) {
+                mapping[next] = num_new++;
+                queue[qtail++] = next;
             }
-            prod->is_final[s1 * n2 + s2] = accept;
         }
     }
 
-    /* Transições: trap absorve todas as entradas */
-    for (int s1 = 0; s1 < n1; s1++) {
-        for (int s2 = 0; s2 < n2; s2++) {
-            int from = s1 * n2 + s2;
-            for (int a = 0; a < merged_count; a++) {
-                int d1 = (s1 == trap1) ? trap1 : afd_step(afd1, s1, idx1[a]);
-                int d2 = (s2 == trap2) ? trap2 : afd_step(afd2, s2, idx2[a]);
-                if (d1 < 0) d1 = trap1;
-                if (d2 < 0) d2 = trap2;
-                af_add_transition(prod, from, a, d1 * n2 + d2);
-            }
+    AF *prod = af_create(AF_TYPE_AFD, num_new, merged_count, merged_syms);
+
+    /* Estado inicial = índice 0 (primeiro descoberto) */
+    stateset_add(prod->initial_states, mapping[start]);
+
+    /* Preenche finais e transições só para pares alcançáveis */
+    for (int p = 0; p < total_pairs; p++) {
+        int new_idx = mapping[p];
+        if (new_idx < 0) continue;
+        int s1 = p / n2;
+        int s2 = p % n2;
+
+        bool f1 = (s1 != trap1) && afd1->is_final[s1];
+        bool f2 = (s2 != trap2) && afd2->is_final[s2];
+        bool accept;
+        switch (mode) {
+            case 'U': accept = f1 || f2;  break;
+            case 'I': accept = f1 && f2;  break;
+            case 'D': accept = f1 && !f2; break;
+            default:  accept = false;     break;
+        }
+        prod->is_final[new_idx] = accept;
+
+        for (int a = 0; a < merged_count; a++) {
+            int d1 = (s1 == trap1) ? trap1 : afd_step(afd1, s1, idx1[a]);
+            int d2 = (s2 == trap2) ? trap2 : afd_step(afd2, s2, idx2[a]);
+            if (d1 < 0) d1 = trap1;
+            if (d2 < 0) d2 = trap2;
+            int dest_pair = d1 * n2 + d2;
+            af_add_transition(prod, new_idx, a, mapping[dest_pair]);
         }
     }
 
     /* Cleanup */
+    free(mapping);
+    free(queue);
     for (int i = 0; i < merged_count; i++) free(merged_syms[i]);
     free(merged_syms);
     free(idx1);
