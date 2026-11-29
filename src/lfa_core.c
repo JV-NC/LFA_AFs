@@ -27,6 +27,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
 #include "af.h"
 #include "af_json.h"
 #include "conversions.h"
@@ -245,6 +249,9 @@ static void print_usage(void) {
 }
 
 int main(int argc, char **argv) {
+#ifdef _WIN32
+    SetConsoleOutputCP(CP_UTF8);  /* mensagens com acento no terminal do Windows */
+#endif
     if (argc < 2) { print_usage(); return 1; }
 
     const char *flag     = argv[1];

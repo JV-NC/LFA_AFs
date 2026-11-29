@@ -8,6 +8,11 @@
 #include "operations.h"
 #include "simulator.h"
 
+#ifdef _WIN32
+#include <windows.h>
+#undef MAX_PATH  /* windows.h também define MAX_PATH */
+#endif
+
 #define MAX_PATH 512
 #define MAX_AFS  16
 
@@ -92,6 +97,11 @@ static void print_menu(void) {
 }
 
 int main(void) {
+#ifdef _WIN32
+    /* Terminal do Windows em UTF-8 (acentos, bordas e λ do menu) */
+    SetConsoleOutputCP(CP_UTF8);
+    SetConsoleCP(CP_UTF8);
+#endif
     int option;
     char path[MAX_PATH];
     char name[64];
