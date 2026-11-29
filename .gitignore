@@ -14,11 +14,12 @@ __pycache__/
 .ruff_cache/
 
 # ─── Build e binários C ─────────────────────────────────────────────
-# build/
-# bin/
-# lfa
-# lfa_core
-# *.o
+# Cada um compila no próprio PC com "make core" (Windows e Mac geram arquivos diferentes)
+build/
+bin/
+/lfa
+/lfa_core
+*.o
 # *.obj
 # *.a
 # *.so
