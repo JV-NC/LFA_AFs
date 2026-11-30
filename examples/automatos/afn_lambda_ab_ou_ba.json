@@ -1,0 +1,17 @@
+{
+  "automato1": {
+    "alfabeto": ["a", "b"],
+    "estados": ["i", "x0", "x1", "x2", "y0", "y1", "y2"],
+    "estado-inicial": "i",
+    "estados-finais": ["x2", "y2"],
+    "transicoes": [
+      ["i", "x0", "&"],
+      ["i", "y0", "&"],
+      ["x0", "x1", "a"],
+      ["x1", "x2", "b"],
+      ["y0", "y1", "b"],
+      ["y1", "y2", "a"]
+    ],
+    "descricao": "AFN-λ: aceita só ab ou ba (o estado i escolhe um dos dois caminhos por λ)"
+  }
+}

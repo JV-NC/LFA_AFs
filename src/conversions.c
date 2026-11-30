@@ -180,13 +180,25 @@ static int subsetmap_find_or_add(SubsetMap *m, StateSet *ss) {
     return m->count++;
 }
 
+/* Fecha o conjunto pelas transições λ (só AFN-λ; nos demais não muda nada) */
+static void lambda_close_set(const AF *af, StateSet *ss) {
+    if (af->type != AF_TYPE_AFN_LAMBDA) return;
+    for (int s = 0; s < af->num_states; s++) {
+        if (!stateset_contains(ss, s)) continue;
+        StateSet *c = compute_epsilon_closure(af, s);
+        stateset_union_inplace(ss, c);
+        stateset_free(c);
+    }
+}
+
 AF *afn_to_afd(const AF *src) {
     if (!src) return NULL;
 
     SubsetMap *map = subsetmap_create(64);
 
-    /* Estado inicial do AFD = conjunto de estados iniciais do AFN */
+    /* Estado inicial do AFD = fecho-λ dos estados iniciais */
     StateSet *init = stateset_clone(src->initial_states);
+    lambda_close_set(src, init);
     subsetmap_find_or_add(map, init);
     stateset_free(init);
 
@@ -224,6 +236,7 @@ AF *afn_to_afd(const AF *src) {
                     stateset_union_inplace(next, src->transitions[s][a]);
                 }
             }
+            lambda_close_set(src, next);
 
             if (stateset_is_empty(next)) {
                 stateset_free(next);

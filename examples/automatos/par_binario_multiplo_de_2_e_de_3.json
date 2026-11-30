@@ -1,0 +1,30 @@
+{
+  "automato1": {
+    "alfabeto": ["0", "1"],
+    "estados": ["par", "impar"],
+    "estado-inicial": "par",
+    "estados-finais": ["par"],
+    "transicoes": [
+      ["par", "par", "0"],
+      ["par", "impar", "1"],
+      ["impar", "par", "0"],
+      ["impar", "impar", "1"]
+    ],
+    "descricao": "AFD: números binários pares (terminam em 0)"
+  },
+  "automato2": {
+    "alfabeto": ["0", "1"],
+    "estados": ["r0", "r1", "r2"],
+    "estado-inicial": "r0",
+    "estados-finais": ["r0"],
+    "transicoes": [
+      ["r0", "r0", "0"],
+      ["r0", "r1", "1"],
+      ["r1", "r2", "0"],
+      ["r1", "r0", "1"],
+      ["r2", "r1", "0"],
+      ["r2", "r2", "1"]
+    ],
+    "descricao": "AFD: números binários múltiplos de 3 (o estado guarda o resto da divisão por 3)"
+  }
+}

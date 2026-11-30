@@ -1,0 +1,14 @@
+{
+  "automato1": {
+    "alfabeto": ["a", "b"],
+    "estados": ["p0", "r0", "r1"],
+    "estados-iniciais": ["p0", "r0"],
+    "estados-finais": ["p0", "r1"],
+    "transicoes": [
+      ["p0", "p0", "a"],
+      ["r0", "r1", "b"],
+      ["r1", "r0", "&"]
+    ],
+    "descricao": "AFN-λ com 2 iniciais: só a's (a partir de p0) OU um ou mais b's (a partir de r0, voltando por λ)"
+  }
+}

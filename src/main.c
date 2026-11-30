@@ -158,6 +158,10 @@ int main(void) {
         case 1: {
             int idx = select_af("Selecione o AFN");
             if (idx < 0) break;
+            if (automata[idx]->initial_states->count <= 1) {
+                printf("  AVISO: este autômato já possui apenas um estado inicial; nada a fazer.\n");
+                break;
+            }
             AF *result = afn_multi_to_afn_lambda(automata[idx]);
             if (!result) { printf("  Conversão falhou.\n"); break; }
             snprintf(name, 64, "%s→AFNλ", af_names[idx]);
@@ -170,8 +174,12 @@ int main(void) {
         case 2: {
             int idx = select_af("Selecione o AFN-λ");
             if (idx < 0) break;
+            if (automata[idx]->type != AF_TYPE_AFN_LAMBDA) {
+                printf("  AVISO: este autômato não tem transições λ; nada a remover.\n");
+                break;
+            }
             AF *result = afn_lambda_to_afn(automata[idx]);
-            if (!result) { printf("  Conversão falhou (não é AFN-λ?).\n"); break; }
+            if (!result) { printf("  Conversão falhou.\n"); break; }
             snprintf(name, 64, "%s→AFN", af_names[idx]);
             store_af(result, name);
             af_print(result, stdout);
@@ -195,7 +203,7 @@ int main(void) {
             int idx = select_af("Selecione o AFD");
             if (idx < 0) break;
             AF *result = afd_minimize(automata[idx]);
-            if (!result) { printf("  Minimização falhou (não é AFD?).\n"); break; }
+            if (!result) { printf("  ERRO: minimizar exige um AFD. Use \"3. Converter AFN → AFD\" antes.\n"); break; }
             snprintf(name, 64, "%s-min", af_names[idx]);
             store_af(result, name);
             af_print(result, stdout);
@@ -233,7 +241,7 @@ int main(void) {
             int b = select_af("Selecione o 2º AFD");
             if (b < 0) break;
             AF *result = af_union(automata[a], automata[b]);
-            if (!result) { printf("  Operação falhou.\n"); break; }
+            if (!result) { printf("  ERRO: a operação exige dois AFDs. Use \"3. Converter AFN → AFD\" antes.\n"); break; }
             snprintf(name, 64, "%s∪%s", af_names[a], af_names[b]);
             store_af(result, name);
             af_print(result, stdout);
@@ -247,7 +255,7 @@ int main(void) {
             int b = select_af("Selecione o 2º AFD");
             if (b < 0) break;
             AF *result = af_intersection(automata[a], automata[b]);
-            if (!result) { printf("  Operação falhou.\n"); break; }
+            if (!result) { printf("  ERRO: a operação exige dois AFDs. Use \"3. Converter AFN → AFD\" antes.\n"); break; }
             snprintf(name, 64, "%s∩%s", af_names[a], af_names[b]);
             store_af(result, name);
             af_print(result, stdout);
@@ -261,7 +269,7 @@ int main(void) {
             int b = select_af("Selecione o 2º AFD (B)");
             if (b < 0) break;
             AF *result = af_subtraction(automata[a], automata[b]);
-            if (!result) { printf("  Operação falhou.\n"); break; }
+            if (!result) { printf("  ERRO: a operação exige dois AFDs. Use \"3. Converter AFN → AFD\" antes.\n"); break; }
             snprintf(name, 64, "%s-%s", af_names[a], af_names[b]);
             store_af(result, name);
             af_print(result, stdout);
@@ -273,7 +281,7 @@ int main(void) {
             int idx = select_af("Selecione o AFD");
             if (idx < 0) break;
             AF *result = af_complement(automata[idx]);
-            if (!result) { printf("  Operação falhou (não é AFD?).\n"); break; }
+            if (!result) { printf("  ERRO: o complemento exige um AFD. Use \"3. Converter AFN → AFD\" antes.\n"); break; }
             snprintf(name, 64, "compl(%s)", af_names[idx]);
             store_af(result, name);
             af_print(result, stdout);

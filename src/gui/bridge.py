@@ -48,7 +48,13 @@ class CEngineBridge:
                 cmd, capture_output=True, text=True, encoding="utf-8", errors="replace"
             )
             if result.returncode != 0:
-                raise RuntimeError(f"Erro na execução em C:\n{result.stderr}")
+                # Mostra só as mensagens "[erro] ..." do C, sem o prefixo
+                erros = [
+                    linha.removeprefix("[erro] ")
+                    for linha in result.stderr.splitlines()
+                    if linha.startswith("[erro] ")
+                ]
+                raise RuntimeError("\n".join(erros) or f"Erro na execução em C:\n{result.stderr}")
         except subprocess.TimeoutExpired:
             return {
                 "command": cmd_str,

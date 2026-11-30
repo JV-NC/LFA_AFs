@@ -1,0 +1,17 @@
+{
+  "automato1": {
+    "alfabeto": ["a", "b", "c"],
+    "estados": ["q0", "q1", "q2", "q3"],
+    "estado-inicial": "q0",
+    "estados-finais": ["q3"],
+    "transicoes": [
+      ["q0", "q1", "a"],
+      ["q0", "q1", "&"],
+      ["q1", "q2", "b"],
+      ["q1", "q2", "&"],
+      ["q2", "q3", "c"],
+      ["q2", "q3", "&"]
+    ],
+    "descricao": "AFN-λ: a? b? c? (cada letra no máximo uma vez, nessa ordem; λ permite pular)"
+  }
+}

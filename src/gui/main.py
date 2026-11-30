@@ -322,12 +322,16 @@ class LFAStudioApp(ctk.CTk):
             self.runner_panel.append_log(f"$ {res['command']}")
             self.runner_panel.append_log(f"> {res['stdout']} (exit={res['returncode']})")
 
+            avisos = [l.removeprefix("AVISO: ") for l in res["stdout"].splitlines() if l.startswith("AVISO: ")]
+            if avisos:
+                messagebox.showinfo(op_name, "\n".join(avisos))
+
             if not res["mock"] and res.get("output_json"):
                 self.result_json_path = str(res["output_json"])
                 self._update_selector(RESULT_KEY)
                 self._refresh_view()
         except Exception as exc:
-            messagebox.showerror("Erro na Operação", str(exc))
+            messagebox.showerror(f"{op_name}: operação não realizada", str(exc))
             self.runner_panel.append_log(f"[ERRO] {exc}")
 
     def test_single_word(self, word: str) -> None:

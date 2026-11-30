@@ -49,6 +49,16 @@ static const char *arg_value(int argc, char **argv, const char *flag) {
     return NULL;
 }
 
+/* Se o snprintf cortou o texto no meio de uma letra UTF-8 (ex.: "é"), remove o pedaço */
+static void utf8_trim(char *s) {
+    size_t n = strlen(s), i = n;
+    while (i > 0 && ((unsigned char)s[i - 1] & 0xC0) == 0x80) i--;   /* bytes de continuação */
+    if (i == 0) return;
+    unsigned char lead = (unsigned char)s[i - 1];
+    size_t need = lead >= 0xF0 ? 4 : lead >= 0xE0 ? 3 : lead >= 0xC0 ? 2 : 1;
+    if (n - (i - 1) < need) s[i - 1] = '\0';
+}
+
 static int save_single(AF *af, const char *name, const char *out_path) {
     AF *afs[1] = { af };
     const char *names[1] = { name ? name : "resultado" };
@@ -64,6 +74,10 @@ static void free_many(AF **afs, char **names, int count) {
     }
     free(afs);
     free(names);
+}
+
+static const char *type_name(AFType t) {
+    return t == AF_TYPE_AFD ? "AFD" : t == AF_TYPE_AFN ? "AFN" : "AFN-λ";
 }
 
 /* Autômato escolhido com -k (ex.: "automato2"); sem -k usa o primeiro */
@@ -107,15 +121,34 @@ static int run_unary(const char *in_path, const char *out_path,
         return 2;
     }
 
-    AF *out = fn(afs[idx]);
+    const AF *in = afs[idx];
+    const char *chave = g_key ? g_key : "automato1";
+    AF *out = NULL;
+
+    /* Casos em que não há nada a fazer: mantém o autômato igual e avisa */
+    if (fn == afn_multi_to_afn_lambda && in->initial_states->count <= 1) {
+        printf("AVISO: %s já possui apenas um estado inicial; nada a fazer, o autômato foi mantido igual.\n", chave);
+        out = af_clone(in);
+    } else if (fn == afn_lambda_to_afn && in->type != AF_TYPE_AFN_LAMBDA) {
+        printf("AVISO: %s não tem transições λ; nada a remover, o autômato foi mantido igual.\n", chave);
+        out = af_clone(in);
+    } else if ((fn == afd_minimize || fn == af_complement) && in->type != AF_TYPE_AFD) {
+        fprintf(stderr, "[erro] %s exige um AFD, mas %s é %s. Use \"3. Determinizar\" antes e aplique a operação no resultado.\n",
+                fn == afd_minimize ? "Minimizar" : "O complemento", chave, type_name(in->type));
+        free_many(afs, names, count);
+        return 3;
+    } else {
+        out = fn(in);
+    }
     if (!out) {
         fprintf(stderr, "[lfa_core] Operação '%s' retornou erro.\n", op_label);
         free_many(afs, names, count);
         return 3;
     }
 
-    char result_name[128];
+    char result_name[512];
     snprintf(result_name, sizeof(result_name), "%s(%s)", op_label, names[idx]);
+    utf8_trim(result_name);
     int rc = save_single(out, result_name, out_path);
     if (rc != 0) {
         fprintf(stderr, "[lfa_core] Falha ao gravar '%s'.\n", out_path);
@@ -131,25 +164,52 @@ static int run_unary(const char *in_path, const char *out_path,
 /* Operações binárias: usa automato1 e automato2 do mesmo JSON. */
 static int run_binary(const char *in_path, const char *out_path,
                       AF *(*fn)(const AF *, const AF *), const char *op_label) {
-    char **names = NULL;
+    char **names = NULL, **keys = NULL;
     int count = 0;
-    AF **afs = af_load_json(in_path, &names, &count);
-    if (!afs || count < 2) {
-        fprintf(stderr, "[lfa_core] '%s' requer dois autômatos em '%s' (encontrado: %d).\n",
-                op_label, in_path, count);
+    AF **afs = af_load_json_keys(in_path, &names, &keys, &count);
+    if (!afs) return 2;
+
+    /* A = "automato1" e B = "automato2" pelo nome (se faltar, usa a ordem do arquivo) */
+    int ia = 0, ib = 1;
+    for (int i = 0; i < count; i++) {
+        if (strcmp(keys[i], "automato1") == 0) ia = i;
+        if (strcmp(keys[i], "automato2") == 0) ib = i;
+    }
+    for (int i = 0; i < count; i++) free(keys[i]);
+    free(keys);
+    if (ia == ib) ib = (ia == 0) ? 1 : 0;
+
+    if (count < 2) {
+        const char *nome = fn == af_union ? "A união" : fn == af_intersection ? "A interseção" : "A subtração";
+        fprintf(stderr, "[erro] %s precisa de dois autômatos no arquivo (automato1 e automato2), mas ele tem só %d.\n",
+                nome, count);
         free_many(afs, names, count);
         return 2;
     }
 
-    AF *out = fn(afs[0], afs[1]);
+    /* O produto exige AFDs: AFN/AFN-λ é determinizado antes (a linguagem não muda) */
+    AF *det[2] = { NULL, NULL };
+    const AF *op[2] = { afs[ia], afs[ib] };
+    for (int i = 0; i < 2; i++) {
+        if (op[i]->type != AF_TYPE_AFD) {
+            printf("AVISO: automato%d é %s; ele foi determinizado automaticamente antes da operação.\n",
+                   i + 1, type_name(op[i]->type));
+            det[i] = afn_to_afd(op[i]);
+            op[i] = det[i];
+        }
+    }
+
+    AF *out = fn(op[0], op[1]);
+    for (int i = 0; i < 2; i++) if (det[i]) af_free(det[i]);
     if (!out) {
         fprintf(stderr, "[lfa_core] Operação '%s' retornou erro.\n", op_label);
         free_many(afs, names, count);
         return 3;
     }
 
-    char result_name[160];
-    snprintf(result_name, sizeof(result_name), "%s(%s, %s)", op_label, names[0], names[1]);
+    char result_name[512];
+    snprintf(result_name, sizeof(result_name), "%s(%s, %s)", op_label, names[ia], names[ib]);
+    utf8_trim(result_name);
     int rc = save_single(out, result_name, out_path);
     if (rc != 0) {
         fprintf(stderr, "[lfa_core] Falha ao gravar '%s'.\n", out_path);
@@ -249,17 +309,18 @@ static int run_test_batch(const char *in_path, const char *batch_path, const cha
 
 /* --validar: o parser já imprime o erro em stderr */
 static int run_validate(const char *in_path) {
-    char **names = NULL;
+    char **names = NULL, **keys = NULL;
     int count = 0;
-    AF **afs = af_load_json(in_path, &names, &count);
+    AF **afs = af_load_json_keys(in_path, &names, &keys, &count);
     if (!afs) return 2;
 
     printf("OK: %d autômato(s) válido(s)\n", count);
     for (int i = 0; i < count; i++) {
-        const char *tipo = afs[i]->type == AF_TYPE_AFD ? "AFD"
-                         : afs[i]->type == AF_TYPE_AFN ? "AFN" : "AFN-λ";
-        printf("  automato%d: %s, %d estado(s) — %s\n", i + 1, tipo, afs[i]->num_states, names[i]);
+        printf("  %s: %s, %d estado(s) — %s\n", keys[i], type_name(afs[i]->type),
+               afs[i]->num_states, names[i]);
+        free(keys[i]);
     }
+    free(keys);
     free_many(afs, names, count);
     return 0;
 }
