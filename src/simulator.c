@@ -132,6 +132,10 @@ bool simulate_word(const AF *af, const char *word) {
     return false;
 }
 
+static bool is_empty_word(const char *w) {
+    return w[0] == '\0' || strcmp(w, "&") == 0 || strcmp(w, "λ") == 0 || strcmp(w, "lambda") == 0;
+}
+
 void simulate_from_terminal(const AF *af) {
     char word[MAX_WORD];
     printf("\n── Teste de palavras (digite 'sair' para encerrar) ──\n");
@@ -141,14 +145,14 @@ void simulate_from_terminal(const AF *af) {
         if (!fgets(word, MAX_WORD, stdin)) break;
 
         /* Remove newline */
-        word[strcspn(word, "\n")] = '\0';
+        word[strcspn(word, "\r\n")] = '\0';
 
         if (strcmp(word, "sair") == 0) break;
 
-        /* Trata palavra vazia (ε) */
-        const char *test = (strlen(word) == 0) ? "" : word;
+        /* Palavra vazia (λ): Enter, "&", "λ" ou "lambda", igual à interface */
+        const char *test = is_empty_word(word) ? "" : word;
         bool result = simulate_word(af, test);
-        printf("  → \"%s\" : %s\n", word, result ? "ACEITA" : "REJEITA");
+        printf("  → \"%s\" : %s\n", test[0] ? word : "λ", result ? "ACEITA" : "REJEITA");
     }
 }
 
@@ -166,10 +170,11 @@ void simulate_from_file(const AF *af, const char *filepath) {
 
     while (fgets(word, MAX_WORD, fp)) {
         word[strcspn(word, "\n\r")] = '\0';
-        if (strlen(word) == 0) continue;
 
-        bool result = simulate_word(af, word);
-        printf("  \"%s\" : %s\n", word, result ? "ACEITA" : "REJEITA");
+        /* Linha vazia ou "&" = λ, igual ao teste em lote da interface */
+        const char *test = is_empty_word(word) ? "" : word;
+        bool result = simulate_word(af, test);
+        printf("  \"%s\" : %s\n", test[0] ? word : "λ", result ? "ACEITA" : "REJEITA");
         if (result) accepted++; else rejected++;
     }
 
